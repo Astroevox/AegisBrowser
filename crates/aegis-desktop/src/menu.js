@@ -6,10 +6,16 @@ function dismiss() {
   if (!menuActive) return
   let old = menuActive
   menuActive = null
+  clearTimeout(old.closeTimer)
   popup.hidden = true
+  popup.classList.remove('passive')
+  $('#downloadButton').setAttribute('aria-expanded', 'false')
   $('#addons').setAttribute('aria-expanded', 'false')
   if (old.external) send('hidePanel', String(old.token))
-  else old.focus?.focus({ preventScroll: true })
+  else if (!old.passive) old.focus?.focus({ preventScroll: true })
+}
+function panelReady(token) {
+  if (menuActive?.token === token) menuActive.refresh?.()
 }
 function panelResult(token, index, input) {
   if (menuActive?.token !== token) return
@@ -48,7 +54,7 @@ function panel(type, point) {
   }
   function show() {
     if (menuActive) {
-      let again = menuActive.type === type
+      let again = menuActive.type === type && !menuActive.passive
       dismiss()
       if (again && type !== 'tab') return
     }
@@ -59,15 +65,19 @@ function panel(type, point) {
       type,
       actions,
       external,
+      passive: !!point?.passive,
+      refresh: point?.refresh,
       focus: document.activeElement,
     }
     $('#addons').setAttribute('aria-expanded', String(type === 'addons'))
     const width =
-      type === 'search'
-        ? 390
-        : type === 'addons' || type === 'languages' || type === 'utility'
-          ? 328
-          : 298
+      type === 'downloads'
+        ? Math.min(358, innerWidth - 12)
+        : type === 'search'
+          ? 390
+          : type === 'addons' || type === 'languages' || type === 'utility'
+            ? 328
+            : 298
     const left = Math.round(
       Math.max(
         5,
@@ -81,7 +91,7 @@ function panel(type, point) {
     const height =
       type === 'addons'
         ? 441
-        : type === 'languages' || type === 'utility'
+        : type === 'languages' || type === 'utility' || type === 'downloads'
           ? point.height
           : type === 'search'
             ? Math.min(426, 65 + 50 * items.length)
@@ -106,6 +116,7 @@ function panel(type, point) {
       width,
       height,
       dark: document.body.classList.contains('dark'),
+      passive: menuActive.passive,
       extra: point?.extra,
       keep:
         type === 'addons'
@@ -119,6 +130,9 @@ function panel(type, point) {
           : [],
     }
     menuActive.keep = data.keep
+    popup.classList.toggle('passive', menuActive.passive)
+    if (type === 'downloads' && !menuActive.passive)
+      $('#downloadButton').setAttribute('aria-expanded', 'true')
     if (external) {
       send('panel', JSON.stringify(data))
       return
@@ -141,6 +155,12 @@ function panel(type, point) {
 function mainMenu() {
   let p = current()
   const m = panel('main')
+  if (pendingUpdate) {
+    m.item('download', 'Aggiorna AegisBrowser', () => {
+      if (pendingUpdate) updateResult(pendingUpdate, true)
+    })
+    m.line()
+  }
   m.item('plus', 'Nuova scheda', () => add(), false, 'Ctrl+T')
   m.item('windows', 'Nuova finestra', () => openWindow(), false, 'Ctrl+N')
   m.item(
@@ -156,7 +176,7 @@ function mainMenu() {
   if (p.url && shield.on) m.item('hide', shieldLabel(), toggleSiteShield)
   m.item('print', 'Stampa…', () => send('print'), !p.url)
   m.line()
-  m.item('book', 'Download', () => library('downloads'), false, 'Ctrl+J')
+  m.item('download', 'Download', () => library('downloads'), false, 'Ctrl+J')
   m.item('extensions', 'Estensioni', () => library('extensions'))
   m.item('settings', 'Impostazioni', () => library('settings'))
   m.item('exit', 'Esci', () => send('quit'))

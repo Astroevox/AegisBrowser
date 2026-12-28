@@ -105,6 +105,98 @@ body.floating {
   letter-spacing: -0.2px;
   font-weight: 600;
 }
+#popup.passive {
+  pointer-events: none;
+}
+#sheet[data-panel='downloads'] {
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+#sheet[data-panel='downloads'] h3 {
+  justify-content: space-between;
+  flex: none;
+  padding-right: 4px;
+  font-size: 15px;
+}
+#sheet .downloadRows {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  scrollbar-width: thin;
+  min-height: 0;
+}
+#sheet .downloadRow {
+  height: 62px;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 9px;
+}
+#sheet .downloadRow:hover {
+  background: var(--hover);
+}
+#sheet .downloadSymbol {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 9px;
+}
+#sheet .downloadSymbol svg {
+  color: var(--accent);
+  width: 19px;
+  height: 19px;
+}
+#sheet .downloadInfo {
+  min-width: 0;
+  flex: 1;
+  font-weight: 600;
+  font-size: 14px;
+}
+#sheet .downloadInfo small {
+  margin-top: 2px;
+  font-weight: 400;
+}
+#sheet .downloadRow[data-state='failed'] small {
+  color: #b3261e;
+}
+.dark #sheet .downloadRow[data-state='failed'] small {
+  color: #ffb4ab;
+}
+#sheet .downloadInfo progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+#sheet .downloadRow button,
+#sheet[data-panel='downloads'] h3 button {
+  flex: none;
+  border-radius: 50%;
+  padding: 0;
+  width: 32px;
+}
+#sheet .allDownloads {
+  color: var(--accent);
+  flex: none;
+  height: 40px;
+  border-top: 1px solid var(--line);
+  font-weight: 500;
+}
+#sheet .noDownloads {
+  margin: 0;
+  line-height: 62px;
+  color: var(--sub);
+  text-align: center;
+}
 .addonRow {
   display: flex;
   align-items: center;

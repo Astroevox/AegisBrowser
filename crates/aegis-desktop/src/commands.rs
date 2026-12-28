@@ -62,6 +62,7 @@ pub enum Op {
     Styles,
     Translated,
     UpdateCheck,
+    UpdateInstall,
     Utility,
     VerifyTranslation,
     Wake,
@@ -113,6 +114,7 @@ impl App {
         match op {
             Op::Ready => {
                 self.ui_ready = true;
+                self.updater.check(&self.proxy, false);
                 for url in std::mem::take(&mut self.waiting) {
                     self.open_tab(&url);
                 }
@@ -129,7 +131,8 @@ impl App {
             Op::SyncSetup => self.sync_setup(&value),
             Op::Thumb => self.thumbnail(id),
             Op::Shield => self.blocker.configure(&value),
-            Op::UpdateCheck => self.check_update(true),
+            Op::UpdateCheck => self.updater.check(&self.proxy, true),
+            Op::UpdateInstall => self.updater.install(&self.proxy, &value),
             Op::NewWindow => self.new_window(Mode::Window, &value),
             Op::PrivateWindow => self.new_window(Mode::Private, &value),
             Op::DownloadCancel => {
@@ -217,11 +220,7 @@ impl App {
                 }
             }
             Op::PanelSync => {
-                if let Some(active) = self
-                    .panel
-                    .as_ref()
-                    .filter(|p| p.addons && self.current == id)
-                {
+                if let Some(active) = self.panel.as_ref().filter(|_| self.current == id) {
                     active.sync(&value);
                 }
             }
@@ -492,6 +491,7 @@ mod tests {
         assert_eq!(Op::parse("go"), Some(Op::Go));
         assert_eq!(Op::parse("sessionList"), Some(Op::SessionList));
         assert_eq!(Op::parse("chromeStore"), Some(Op::ChromeStore));
+        assert_eq!(Op::parse("updateInstall"), Some(Op::UpdateInstall));
         assert_eq!(Op::parse("unknown"), None);
     }
 }

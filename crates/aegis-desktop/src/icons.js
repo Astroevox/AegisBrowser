@@ -1,4 +1,8 @@
 const paths = {
+  download: 'M12 2.8v12m-5-5 5 5 5-5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3',
+  folder:
+    'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
+  file: 'M6 2h8l5 5v15H5V2h1m8 0v6h5M9 13h6m-6 4h4',
   addPackage:
     'M12 2.5 3.5 7v10l8.5 4.5 2-1M3.5 7l8.5 4.5L20.5 7 12 2.5M12 11.5v10M20.5 7v4M18 14v7M14.5 17.5h7',
   vault: 'M4 10h16v11H4z M7 10V7a5 5 0 0 1 10 0v3 M12 14v3',

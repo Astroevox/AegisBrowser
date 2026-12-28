@@ -54,6 +54,7 @@ The full list is for Windows. See [Linux and macOS](#linux-and-macos) for what d
 - Per-site switch, private windows, and site permission management
 
 **Tools**
+- An animated download button with live progress, recent files and a shortcut to the full download history
 - On-device English to Italian page translation, using Mozilla's model and the Bergamot engine
 - Dyslexia-friendly reading mode, and read aloud
 - Chrome Web Store extensions (Manifest V3, experimental compatibility)
@@ -78,13 +79,15 @@ sudo apt install ./AegisBrowser-linux-amd64.deb
 
 **macOS 12 or newer** (Intel and Apple Silicon): open `AegisBrowser-macos.dmg` and drag AegisBrowser to Applications. The app is not notarized by Apple, so macOS blocks the first launch. Right-click the app and choose Open. On macOS 15 and newer, try to open it, then go to System Settings, Privacy & Security, and choose Open Anyway.
 
-**Updates:** when a newer release exists, Aegis shows a notice at startup with a Download button. It never installs updates on its own.
+**Updates** — Save your work, close any other Aegis windows on Windows and click **Scarica** (Download). Aegis downloads and verifies the update, installs it and restarts. If you choose **Più tardi** (Later), select **Aggiorna AegisBrowser** in the main menu to reopen the notice.
+
+Automatic installation uses only the official GitHub release for your platform. Aegis checks its size and SHA-256 digest before running the installer. Custom update feeds provide a link for manual installation. Linux uses `pkexec` and `dpkg` and may request administrator approval. On macOS, the installed app must be in a writable folder.
 
 ## Linux and macOS
 
 These versions are smaller than the Windows one. They are tested automatically on GitHub's virtual machines, not yet on real hardware.
 
-They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and the update notice. Ads and trackers are blocked by WebKit using the same lists.
+They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and one-click updates. Ads and trackers are blocked by WebKit using the same lists.
 
 Not available:
 

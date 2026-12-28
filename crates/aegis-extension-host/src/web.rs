@@ -104,6 +104,7 @@ pub enum DownloadState {
     Running,
     Done,
     Failed,
+    Cancelled,
 }
 
 #[derive(Debug, Clone)]
@@ -124,12 +125,16 @@ fn snapshot(key: u64, op: &ICoreWebView2DownloadOperation) -> Result<Download> {
     let mut received = 0;
     let mut total = 0;
     let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+    let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
     // SAFETY: l'operazione appartiene a questo thread; le uscite sono locali.
     let path = unsafe {
         op.BytesReceived(&mut received)?;
         // Il totale può mancare: il server non sempre lo dichiara.
         let _ = op.TotalBytesToReceive(&mut total);
         op.State(&mut state)?;
+        if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+            let _ = op.InterruptReason(&mut reason);
+        }
         text(|p| op.ResultFilePath(p))?
     };
     Ok(Download {
@@ -139,13 +144,18 @@ fn snapshot(key: u64, op: &ICoreWebView2DownloadOperation) -> Result<Download> {
         total,
         state: match state {
             COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => DownloadState::Done,
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED
+                if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED =>
+            {
+                DownloadState::Cancelled
+            }
             COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => DownloadState::Failed,
             _ => DownloadState::Running,
         },
     })
 }
 
-/// Segue i download senza nascondere il riquadro e gli avvisi di WebView2.
+/// Mostra un solo riquadro, quello della barra. Il motore gestisce il trasferimento.
 pub fn on_download(view: &WebView, report: impl Fn(Download) + 'static) -> Result<()> {
     let report = Rc::new(report);
     let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
@@ -181,6 +191,7 @@ pub fn on_download(view: &WebView, report: impl Fn(Download) + 'static) -> Resul
             let mut token = 0;
             op.add_BytesReceivedChanged(&bytes, &mut token)?;
             op.add_StateChanged(&state, &mut token)?;
+            args.SetHandled(true)?;
         }
         Ok(())
     }));
@@ -210,6 +221,13 @@ pub struct Permission {
 fn profile(view: &WebView) -> Result<ICoreWebView2Profile4> {
     // SAFETY: Wry possiede il controllo e il chiamante è sul suo thread.
     unsafe { view.webview().cast::<ICoreWebView2_13>()?.Profile()?.cast() }
+}
+
+/// Imposta la destinazione nel profilo WebView2 senza intercettare il download.
+pub fn set_download_folder(view: &WebView, dir: &std::path::Path) -> Result<()> {
+    let profile = profile(view)?;
+    // SAFETY: il profilo appartiene al thread della vista, la stringa vive per tutta la chiamata.
+    unsafe { profile.SetDefaultDownloadFolderPath(&HSTRING::from(dir.as_os_str())) }
 }
 
 /// Le scelte salvate (consenti o blocca) del profilo di questa vista.

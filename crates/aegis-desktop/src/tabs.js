@@ -515,7 +515,7 @@ tabs.addEventListener('keydown', (e) => {
   else closeTab(id)
 })
 document.addEventListener('keydown', (e) => {
-  if (editor.open || $('#mvDialog').open || e.defaultPrevented) return
+  if (e.defaultPrevented || $('dialog[open]')) return
   if (e.key === 'Escape') {
     if (menuActive) dismiss()
     else if (current().loading && document.activeElement !== addr)
@@ -536,7 +536,7 @@ document.addEventListener('keydown', (e) => {
 })
 // Usata dalla barra e, tramite il programma, quando il focus è su una pagina.
 function shortcut(key, shift) {
-  if (editor.open || $('#mvDialog').open) return false
+  if ($('dialog[open]')) return false
   if (shift && !['t', 'a', 'n', 'tab', 'r'].includes(key)) return false
   let f = {
     l: () => {

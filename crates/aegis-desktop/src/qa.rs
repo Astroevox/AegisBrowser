@@ -162,7 +162,12 @@ impl Qa {
         }
         if let Some(host) = qa.site {
             match host {
-                "example.org" => app.script("window.mediaQA=true"),
+                "example.org" => {
+                    if !app.shared && runtime::set_download_folder(&app.ui, &app.dir).is_err() {
+                        finish(r#"{"errors":["Cartella di prova dei download non disponibile"]}"#)
+                    }
+                    app.script("window.mediaQA=true");
+                }
                 "chromewebstore.google.com" => app.script(
                     "go('https://chromewebstore.google.com/detail/bitwarden-password-manage/' + bitwardenID + '?hl=it')",
                 ),

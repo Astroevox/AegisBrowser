@@ -32,34 +32,164 @@ function shieldLabel() {
 }
 
 // --- download ---
-let downloads = read('downloads', [])
-if (!Array.isArray(downloads)) downloads = []
-// Quelli rimasti a metà in una sessione precedente non sono più in corso.
-downloads = downloads
-  .filter((x) => typeof x?.path === 'string' && typeof x.name === 'string')
-  .map((x) => (x.state === 'running' ? { ...x, state: 'failed' } : x))
+function downloadHistory() {
+  const rows = aegisMode === 'private' ? [] : read('downloads', [])
+  if (!Array.isArray(rows)) return []
+  return rows
+    .filter((x) => typeof x?.path === 'string' && typeof x.name === 'string')
+    .slice(0, 200)
+    .map((x) => (x.state === 'running' ? { ...x, state: 'failed' } : x))
+}
+let downloads = downloadHistory()
 function saveDownloads() {
-  if (aegisMode !== 'private') persist('downloads', downloads)
+  // L'operazione nativa e il pulsante Annulla appartengono alla finestra di origine.
+  if (aegisMode !== 'private')
+    persist(
+      'downloads',
+      downloads.filter((x) => x.state !== 'running'),
+    )
 }
 function downloadEvent(item) {
   const id = item.run + ':' + item.key
   const index = downloads.findIndex((x) => x.id === id)
+  const previous = downloads[index]?.state
   const next = { ...item, id }
-  if (index < 0) downloads = [next, ...downloads].slice(0, 200)
+  if (index < 0) downloads.unshift(next)
   else downloads[index] = next
-  if (index < 0 || item.state !== 'running') saveDownloads()
+  if (item.state !== 'running') {
+    let completed = 0
+    downloads = downloads.filter(
+      (x) => x.state === 'running' || ++completed <= 200,
+    )
+    saveDownloads()
+  }
+  refreshDownloads()
+  if (
+    (item.state === 'done' || item.state === 'failed') &&
+    previous !== item.state &&
+    (!menuActive || menuActive.passive) &&
+    current() &&
+    !current().library &&
+    !$('dialog[open]')
+  ) {
+    $('#downloadButton').classList.add('fresh')
+    downloadMenu(next)
+  }
+}
+function refreshDownloads() {
+  if (!updating) showDownloadActivity()
+  menuActive?.refresh?.()
   if (current()?.library === 'downloads') renderDownloads()
 }
-function megabytes(bytes) {
-  if (bytes < 1048576) return Math.ceil(Math.max(0, bytes) / 1024) + ' KB'
-  return (bytes / 1048576).toFixed(1).replace('.', ',') + ' MB'
+function showDownloadActivity() {
+  const active = downloads.filter((x) => x.state === 'running')
+  // La barra rappresenta i byte complessivi di tutti i trasferimenti.
+  const progress = active.some((x) => !(x.total > 0))
+    ? null
+    : downloadPercent({
+        received: active.reduce((sum, x) => sum + x.received, 0),
+        total: active.reduce((sum, x) => sum + x.total, 0),
+      })
+  const label = !active.length
+    ? 'Download'
+    : active.length > 1
+      ? active.length +
+        ' download in corso' +
+        (progress === null ? '' : ' · ' + progress + '%')
+      : 'Download in corso · ' + downloadStatus(active[0])
+  downloadIndicator(label, active.length > 0, progress)
+}
+function downloadIndicator(label, running, progress) {
+  const button = $('#downloadButton')
+  button.title = label
+  button.setAttribute('aria-label', label)
+  button.classList.toggle('receiving', running)
+  button.classList.toggle('indeterminate', running && progress === null)
+  button.style.setProperty('--received', (progress ?? 0) + '%')
+}
+function downloadPercent(x) {
+  return x.total > 0 && x.received >= 0
+    ? Math.min(100, Math.floor((100 * x.received) / x.total))
+    : null
+}
+function downloadSize(bytes) {
+  if (!(bytes >= 0)) return ''
+  if (bytes < 10240)
+    return bytes.toLocaleString('it-IT', { useGrouping: true }) + ' B'
+  const power = bytes < 1048576 ? 1 : bytes < 1073741824 ? 2 : 3
+  return (
+    (bytes / 1024 ** power).toLocaleString('it-IT', {
+      maximumFractionDigits: 1,
+    }) + [' B', ' KB', ' MB', ' GB'][power]
+  )
 }
 function downloadStatus(x) {
-  if (x.state === 'done') return 'Completato · ' + megabytes(x.received)
+  if (x.state === 'done')
+    return [downloadSize(x.received), 'Fine'].filter(Boolean).join(' · ')
   if (x.state === 'failed') return 'Interrotto'
+  if (x.state === 'cancelled') return 'Annullato'
   return x.total > 0
-    ? Math.floor((x.received / x.total) * 100) + '% di ' + megabytes(x.total)
-    : megabytes(x.received)
+    ? downloadPercent(x) + '% di ' + downloadSize(x.total)
+    : x.received > 0
+      ? downloadSize(x.received) + ' · In corso'
+      : 'In corso…'
+}
+
+function downloadMenu(preview = null) {
+  const button = $('#downloadButton')
+  if (!preview) button.classList.remove('fresh')
+  const point = {
+    x: button.getBoundingClientRect().right - 332,
+    y: Math.round(button.getBoundingClientRect().bottom + 5),
+    passive: !!preview,
+  }
+  const menu = panel('downloads', point)
+  const history = menu.push(() => library('downloads'))
+  const actions = new Map()
+  function rows() {
+    const recent = preview
+      ? [preview]
+      : downloads
+          .filter((x) => x.state === 'running')
+          .concat(downloads.filter((x) => x.state !== 'running'))
+          .slice(0, 5)
+    return recent.map((x) => {
+      const done = x.state === 'done'
+      const cancel =
+        x.state === 'running' && !document.body.classList.contains('lite')
+      const key = x.id + ':' + x.state
+      if ((cancel || done) && !actions.has(key))
+        actions.set(
+          key,
+          menu.push(() => {
+            if (done) send('downloadReveal', x.path)
+            else send('downloadCancel', String(x.key))
+          }),
+        )
+      return {
+        name: x.name,
+        status: downloadStatus(x),
+        state: x.state,
+        percent: downloadPercent(x),
+        action: actions.get(key),
+      }
+    })
+  }
+  point.extra = { rows: rows(), history }
+  point.height = preview ? 76 : 96 + 62 * Math.max(1, point.extra.rows.length)
+  if (!preview)
+    point.refresh = () => {
+      const { token, external } = menuActive
+      if (external) send('panelSync', JSON.stringify({ token, state: rows() }))
+      else sheet.syncDownloads(rows())
+    }
+  menu.show()
+  if (preview) {
+    const opened = menuActive
+    opened.closeTimer = setTimeout(() => {
+      if (opened === menuActive) dismiss()
+    }, 5000)
+  }
 }
 function renderDownloads() {
   const list = $('#downloadList')
@@ -69,16 +199,16 @@ function renderDownloads() {
       text = elem('span', 'ellipsis', item.name)
     text.append(elem('small', '', downloadStatus(item)))
     row.append(text)
-    if (item.state === 'running')
+    if (item.state === 'running' && !document.body.classList.contains('lite'))
       row.append(
         btn('Annulla download', 'close', () =>
           send('downloadCancel', String(item.key)),
         ),
       )
-    else {
+    else if (item.state !== 'running') {
       if (item.state === 'done')
         row.append(
-          btn('Mostra nella cartella', 'book', () =>
+          btn('Mostra nella cartella', 'folder', () =>
             send('downloadReveal', item.path),
           ),
         )
@@ -86,14 +216,13 @@ function renderDownloads() {
         btn('Togli dall’elenco', 'trash', () => {
           downloads = downloads.filter((x) => x !== item)
           saveDownloads()
-          renderDownloads()
+          refreshDownloads()
         }),
       )
     }
     list.append(row)
   }
-  if (!downloads.length)
-    list.append(elem('div', 'empty', 'Nessun download.'))
+  if (!downloads.length) list.append(elem('div', 'empty', 'Nessun download.'))
 }
 
 // --- permessi dei siti ---
@@ -151,30 +280,66 @@ function openWindow(url = '', secret = aegisMode === 'private') {
 }
 
 // --- aggiornamenti ---
-let pendingUpdate = null
+let pendingUpdate = null,
+  updating = false
 function updateResult(result, asked) {
-  pendingUpdate = result.state === 'new' ? result : null
+  if (updating) return
+  pendingUpdate = ['new', 'manual'].includes(result.state) ? result : null
+  $('#more').classList.toggle('hasUpdate', !!pendingUpdate)
+  $('#more').title = pendingUpdate
+    ? 'Menu · disponibile la versione ' + result.version
+    : 'Menu di Aegis'
   if (pendingUpdate) {
-    $('#more').classList.add('hasUpdate')
-    $('#more').title = 'Menu · disponibile la versione ' + result.version
-  }
-  if (!asked) {
-    // All'avvio l'avviso va visto anche sopra una pagina web.
-    if (pendingUpdate) {
-      $('#updateText').textContent =
-        'È disponibile AegisBrowser ' + result.version.replace(/^v/i, '') + '.'
-      studio.showOverlay($('#updateDialog'))
-    }
+    dismiss()
+    const manual = result.state === 'manual'
+    $('#updateTitle').textContent =
+      'È disponibile AegisBrowser ' + result.version.replace(/^v/i, '')
+    $('#updateText').textContent = manual
+      ? 'Apri la pagina della versione per scaricare l’aggiornamento.'
+      : 'Salva il lavoro prima di continuare. Dopo il download Aegis installerà l’aggiornamento e si riavvierà.'
+    $('#updateOpen').textContent = manual ? 'Apri pagina' : 'Scarica'
+    if (!$('#updateDialog').open) studio.showOverlay($('#updateDialog'))
     return
   }
+  if (!asked) return
   const texts = {
     off: 'Il controllo non è configurato: manca l’indirizzo degli aggiornamenti.',
     error: 'Impossibile controllare. Riprova più tardi.',
     current: 'Hai già la versione più recente.',
-    new: 'È disponibile la versione ' + result.version + '.',
   }
-  if (result.state === 'new') add(result.url)
   inform('Aggiornamenti', texts[result.state] || texts.error)
+}
+
+function updateProgress(state, percent, error) {
+  if (!pendingUpdate) return
+  const bar = $('#updateProgress')
+  updating = state !== 'error'
+  $('#updateLater').disabled = $('#updateOpen').disabled = updating
+  bar.hidden = !updating
+  if (Number.isFinite(percent)) bar.value = percent
+  else bar.removeAttribute('value')
+  if (state === 'error') {
+    showDownloadActivity()
+    $('#updateTitle').textContent = 'Aggiornamento non riuscito'
+    $('#updateText').textContent =
+      error || 'Controlla la connessione e riprova.'
+    $('#updateOpen').textContent = 'Riprova'
+    $('#updateOpen').focus()
+    return
+  }
+  $('#updateTitle').textContent = 'Aggiornamento di AegisBrowser'
+  $('#updateText').textContent =
+    state === 'installing'
+      ? 'Installazione in corso…'
+      : Number.isFinite(percent)
+        ? 'Download in corso · ' + percent + '%'
+        : 'Avvio del download…'
+  // Il setup è temporaneo e non deve finire nella cronologia dei file.
+  downloadIndicator(
+    $('#updateText').textContent,
+    state === 'downloading',
+    Number.isFinite(percent) ? percent : null,
+  )
 }
 
 // Le finestre condividono il profilo: si tengono allineate tra loro.
@@ -184,8 +349,12 @@ addEventListener('storage', (event) => {
     shortcuts = storedList('shortcuts', defaults).slice(0, 6)
     drawLinks()
   } else if (event.key === 'aegis.history') recent = read('history', [])
-  else if (event.key === 'aegis.downloads') downloads = read('downloads', [])
-  else return
+  else if (event.key === 'aegis.downloads' && aegisMode !== 'private') {
+    downloads = downloads
+      .filter((x) => x.state === 'running')
+      .concat(downloadHistory())
+    refreshDownloads()
+  } else return
   if (current()) showState()
 })
 
@@ -210,11 +379,21 @@ function initExtras() {
   }
   $('#permissionSettings').onclick = () => library('permissions')
   $('#downloadSettings').onclick = () => library('downloads')
+  $('#downloadButton').onclick = () => downloadMenu()
   $('#updateCheck').onclick = () => send('updateCheck')
   $('#updateLater').onclick = () => $('#updateDialog').close()
+  $('#updateDialog').oncancel = (event) => {
+    if (updating) event.preventDefault()
+  }
   $('#updateOpen').onclick = () => {
-    $('#updateDialog').close()
-    add(pendingUpdate.url)
+    if (!pendingUpdate || updating) return
+    if (pendingUpdate.state === 'manual') {
+      $('#updateDialog').close()
+      add(pendingUpdate.url)
+      return
+    }
+    updateProgress('downloading')
+    send('updateInstall', pendingUpdate.version)
   }
   sendShield()
 }

@@ -18,6 +18,8 @@ function emit(index) {
 }
 const root = document.querySelector('#sheet')
 renderPanel(root, model, emit)
+// Recupera anche i progressi arrivati mentre si creava la vista nativa.
+if (model.type === 'downloads' && !model.passive) window.ipc.postMessage('ready')
 if(check && model.type==='addons'){
   const row=root.querySelector('.addonRow')
   if(!row||root.scrollHeight>root.clientHeight+1)window.ipc.postMessage(JSON.stringify({addOn:'layout'}))
@@ -55,7 +57,7 @@ if(check && model.type==='addons'){
     viewport: [root.clientWidth, root.clientHeight],
     content: [root.scrollWidth, root.scrollHeight],
   }))
-} else {
+} else if (!model.passive) {
   window.addEventListener('blur', () => emit(-1))
 }
 </script>

@@ -60,10 +60,11 @@ pub(crate) enum Msg {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     External(String),
     Panel(u64, i32),
+    PanelReady(u64),
     Memo(u64, String),
     SuspendReady(u64, u8),
     Download(u64, PathBuf, &'static str),
-    Update(Value, bool),
+    Update(update::Event),
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Script(String),
     Rules(Option<String>),
@@ -119,20 +120,37 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_else(|| "download".to_owned())
 }
 
-/// Un file già presente non viene sovrascritto.
-fn free_path(folder: &Path, name: &str) -> PathBuf {
-    let first = folder.join(name);
-    if !first.exists() {
-        return first;
+#[derive(Default)]
+struct DownloadQueue {
+    next: u64,
+    active: Vec<(u64, String, PathBuf)>,
+}
+
+impl DownloadQueue {
+    fn start(&mut self, url: String, folder: &Path, name: &str) -> Option<(u64, PathBuf)> {
+        let (stem, extension) = match name.rsplit_once('.') {
+            Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
+            _ => (name, String::new()),
+        };
+        // Il primo trasferimento può non aver creato ancora il file.
+        let path = std::iter::once(folder.join(name))
+            .chain((1..1000).map(|n| folder.join(format!("{stem} ({n}){extension}"))))
+            .find(|p| !p.exists() && !self.active.iter().any(|(_, _, dest)| dest == p))?;
+        self.next += 1;
+        self.active.push((self.next, url, path.clone()));
+        Some((self.next, path))
     }
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (name, String::new()),
-    };
-    (1..1000)
-        .map(|n| folder.join(format!("{stem} ({n}){extension}")))
-        .find(|path| !path.exists())
-        .unwrap_or(first)
+
+    fn finish(&mut self, url: &str, path: Option<&Path>) -> Option<(u64, PathBuf)> {
+        // WebKitGTK riporta il percorso finale, WKWebView soltanto l'URL.
+        let index = self
+            .active
+            .iter()
+            .position(|(_, src, dst)| src == url && Some(dst.as_path()) == path)
+            .or_else(|| self.active.iter().position(|(_, src, _)| src == url))?;
+        let (key, _, path) = self.active.remove(index);
+        Some((key, path))
+    }
 }
 
 struct App {
@@ -156,9 +174,10 @@ struct App {
     dir: PathBuf,
     mode: Mode,
     sources: Vec<bookmarks::Source>,
-    downloads: Rc<RefCell<HashMap<String, (u64, PathBuf)>>>,
+    downloads: Rc<RefCell<DownloadQueue>>,
     saved_files: HashSet<PathBuf>,
     downloads_hooked: bool,
+    updater: update::Updater,
     run: u64,
 }
 
@@ -248,17 +267,20 @@ impl App {
             builder = builder
                 .with_download_started_handler(move |url, path| {
                     let folder = dirs::download_dir().unwrap_or_else(data_dir);
-                    *path = free_path(&folder, &file_name(path));
-                    let mut all = started.borrow_mut();
-                    let key = all.len() as u64 + 1;
-                    all.insert(url, (key, path.clone()));
+                    let Some((key, target)) =
+                        started.borrow_mut().start(url, &folder, &file_name(path))
+                    else {
+                        return false;
+                    };
+                    *path = target;
                     let _ = report.send_event(Msg::Download(key, path.clone(), "running"));
                     true
                 })
-                .with_download_completed_handler(move |url, _, ok| {
-                    if let Some((key, path)) = finished.borrow().get(&url) {
+                .with_download_completed_handler(move |url, target, ok| {
+                    if let Some((key, path)) = finished.borrow_mut().finish(&url, target.as_deref())
+                    {
                         let state = if ok { "done" } else { "failed" };
-                        let _ = done.send_event(Msg::Download(*key, path.clone(), state));
+                        let _ = done.send_event(Msg::Download(key, path, state));
                     }
                 });
         }
@@ -347,13 +369,6 @@ impl App {
         std::thread::spawn(move || {
             let rules = blocker.plain(&dir).map(|plain| rules::encode(&plain));
             let _ = reply.send_event(Msg::Rules(rules));
-        });
-    }
-
-    fn check_update(&self, asked: bool) {
-        let reply = self.proxy.clone();
-        std::thread::spawn(move || {
-            let _ = reply.send_event(Msg::Update(update::check(), asked));
         });
     }
 
@@ -470,6 +485,7 @@ impl App {
         let view = self.views.get(&id);
         match name.as_str() {
             "ready" => {
+                self.updater.check(&self.proxy, false);
                 for url in std::mem::take(&mut self.waiting) {
                     self.script(&format!("add({})", json!(url)));
                 }
@@ -560,6 +576,11 @@ impl App {
                     self.script("dismiss()");
                 }
             }
+            "panelSync" if self.current == id => {
+                if let Some(panel) = &self.panel {
+                    panel.sync(&value);
+                }
+            }
             "hidePanel" => {
                 if self.panel.as_ref().map(|p| p.token) == value.parse().ok() {
                     self.panel = None;
@@ -567,7 +588,8 @@ impl App {
             }
             "memory" => self.saver = value == "on",
             "idle" => self.idle(id),
-            "updateCheck" => self.check_update(true),
+            "updateCheck" => self.updater.check(&self.proxy, true),
+            "updateInstall" => self.updater.install(&self.proxy, &value),
             "newWindow" => self.spawn(false, &value),
             "privateWindow" => self.spawn(true, &value),
             "downloadReveal" => self.reveal(&value),
@@ -626,6 +648,7 @@ impl App {
                     self.win.set_focus();
                 }
             }
+            Msg::PanelReady(token) => self.script(&format!("panelReady({token})")),
             Msg::Panel(token, index) => {
                 if self.panel.as_ref().is_some_and(|p| p.token == token) {
                     self.panel = None;
@@ -652,18 +675,24 @@ impl App {
                 }
             }
             Msg::Download(key, path, state) => {
-                self.saved_files.insert(path.clone());
+                if state == "done" {
+                    self.saved_files.insert(path.clone());
+                }
                 let size = std::fs::metadata(&path).map_or(0, |m| m.len());
                 self.script(&format!(
                     "downloadEvent({})",
                     json!({
                         "run": self.run, "key": key, "name": file_name(&path),
                         "path": path.to_string_lossy(), "state": state,
-                        "received": size, "total": size,
+                        // WebKit comunica il percorso finale, non la dimensione prevista.
+                        "received": size, "total": if state == "done" { size } else { 0 },
                     })
                 ));
             }
-            Msg::Update(result, asked) => self.script(&format!("updateResult({result},{asked})")),
+            Msg::Update(event) => {
+                let script = self.updater.handle(event, flow);
+                self.script(&script);
+            }
             Msg::Script(code) => self.script(&code),
             Msg::Rules(rules) => {
                 if self.rules.as_ref() != Some(&rules) {
@@ -748,9 +777,10 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         downloads: Rc::default(),
         saved_files: HashSet::new(),
         downloads_hooked: false,
+        updater: update::Updater::new(mode == Mode::Primary)?,
         run: SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
+            .map_or(0, |d| d.as_micros() as u64),
     })
 }
 
@@ -788,7 +818,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let events = EventLoopBuilder::<Msg>::with_user_event().build();
     let mut app = start(&events)?;
     if app.mode == Mode::Primary {
-        app.check_update(false);
         let (blocker, dir, reply) = (app.blocker.clone(), app.dir.clone(), app.proxy.clone());
         std::thread::spawn(move || {
             blocker.update_lists(&dir);
@@ -813,7 +842,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => *flow = ControlFlow::Exit,
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                    app.panel = None;
+                    if app.panel.take().is_some() {
+                        app.script("dismiss()");
+                    }
                     app.layout();
                 }
                 _ => {}
@@ -830,4 +861,18 @@ fn main() {
         eprintln!("Impossibile avviare AegisBrowser: {error}");
         std::process::exit(1);
     }
+}
+
+#[test]
+fn repeated_downloads_keep_distinct_files_and_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut queue = DownloadQueue::default();
+    let url = "https://example.org/a";
+    let (a, first) = queue.start(url.into(), dir.path(), "foto.png").unwrap();
+    let (b, second) = queue.start(url.into(), dir.path(), "foto.png").unwrap();
+    assert_ne!(a, b);
+    assert_ne!(first, second);
+    assert_eq!(queue.finish(url, Some(&second)), Some((b, second)));
+    assert_eq!(queue.finish(url, None), Some((a, first)));
+    assert!(queue.finish(url, None).is_none());
 }

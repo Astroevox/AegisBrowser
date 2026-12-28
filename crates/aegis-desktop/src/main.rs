@@ -63,13 +63,14 @@ pub(crate) enum Msg {
     ContextPoint(u64, u16, u16),
     Segments(u64, u64, Vec<String>),
     Panel(u64, i32),
+    PanelReady(u64),
     Memo(u64, String),
     Popup(Box<popup::Request>),
     PopupChanged(tao::window::WindowId),
     PopupClose(tao::window::WindowId),
     Download(runtime::Download),
     Permissions(Option<Vec<runtime::Permission>>),
-    Update(serde_json::Value, bool),
+    Update(update::Event),
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Studio(String),
 }
@@ -155,9 +156,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     qa.prepare(&dir)?;
     let mut app = App::new(&events, win, dir, qa, start_url, mode)?;
-    if !app.qa.active && mode == Mode::Primary {
-        app.check_update(false);
-    }
     let deadline: Option<std::time::Instant> = app
         .qa
         .timeout(app.manager.probe_requested())

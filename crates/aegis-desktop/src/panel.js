@@ -13,6 +13,9 @@ function usePackageIcon(button, src) {
 }
 function renderPanel(root, data, emit) {
   root.dataset.panel = data.type
+  root.removeAttribute('role')
+  root.removeAttribute('aria-label')
+  root.removeAttribute('data-passive')
   root.replaceChildren()
   root.scrollTop = 0
   function entry(r) {
@@ -58,7 +61,99 @@ function renderPanel(root, data, emit) {
     root.append(card)
     return
   }
-  if (data.type === 'addons') {
+  if (data.type === 'downloads') {
+    root.setAttribute('role', data.passive ? 'status' : 'dialog')
+    root.setAttribute('aria-label', 'Download recenti')
+    if (data.passive) root.dataset.passive = ''
+    else {
+      const heading = elem('h3', '', 'Download recenti')
+      heading.append(btn('Chiudi', 'close', () => emit(-1)))
+      root.append(heading)
+    }
+    const list = elem('div', 'downloadRows')
+    root.append(list)
+    let rows = []
+    root.syncDownloads = (items) => {
+      // Durante il trasferimento il pulsante sotto il mouse deve restare lo stesso.
+      if (
+        items.length &&
+        items.length === rows.length &&
+        items.every(
+          (x, i) =>
+            x.action === rows[i].action &&
+            x.name === rows[i].name &&
+            x.state === rows[i].state,
+        )
+      ) {
+        items.forEach((item, i) => {
+          const row = list.children[i]
+          row.querySelector('small').textContent = item.status
+          const progress = row.querySelector('progress')
+          if (!progress) return
+          if (item.percent === null) progress.removeAttribute('value')
+          else progress.value = item.percent
+        })
+        return
+      }
+      rows = items
+      const focused = list.contains(document.activeElement)
+        ? document.activeElement.dataset.action
+        : null
+      list.replaceChildren()
+      if (!items.length)
+        list.append(elem('p', 'noDownloads', 'Nessun download.'))
+      for (const item of items) {
+        const row = elem('div', 'downloadRow')
+        row.dataset.state = item.state
+        const image = /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(item.name)
+        const symbol = elem('div', 'downloadSymbol')
+        symbol.append(icon(image ? 'photo' : 'file'))
+        const text = elem('div', 'downloadInfo')
+        const name = elem('div', 'ellipsis', item.name)
+        name.title = item.name
+        name.dir = 'auto'
+        text.append(name, elem('small', '', item.status))
+        if (item.state === 'running') {
+          const progress = elem('progress')
+          progress.max = 100
+          if (item.percent !== null) progress.value = item.percent
+          progress.setAttribute('aria-label', item.name)
+          text.append(progress)
+        }
+        row.append(symbol, text)
+        if (Number.isInteger(item.action)) {
+          const done = item.state === 'done'
+          const button = btn(
+            done ? 'Mostra nella cartella' : 'Annulla download',
+            done ? 'folder' : 'close',
+            () => emit(item.action),
+          )
+          button.dataset.action = item.action
+          row.append(button)
+        }
+        list.append(row)
+      }
+      if (focused) {
+        const action = list.querySelector('[data-action="' + focused + '"]')
+        ;(action || root.querySelector('h3 button'))?.focus({
+          preventScroll: true,
+        })
+      }
+    }
+    root.syncDownloads(data.extra.rows)
+    if (!data.passive) {
+      const all = btn('Mostra tutti i download', 'history', () =>
+        emit(data.extra.history),
+      )
+      all.className = 'allDownloads'
+      all.append(
+        elem('span', '', 'Mostra tutti i download'),
+        elem('kbd', '', 'Ctrl+J'),
+      )
+      root.append(all)
+      root.querySelector('button').focus({ preventScroll: true })
+    }
+  } else if (data.type === 'addons') {
     const wrap = elem('div', 'addonList')
     const search = elem('label', 'filter'),
       box = elem('input'),

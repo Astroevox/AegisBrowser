@@ -85,6 +85,7 @@ pub struct App {
     pub sources: Vec<imports::Source>,
     pub pending_preview: bool,
     pub blocker: Blocker,
+    pub updater: update::Updater,
     /// Distingue i numeri dei download di avvii diversi.
     run: u64,
 }
@@ -98,6 +99,11 @@ impl App {
         start_url: Option<String>,
         session: Mode,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        let updater = if qa.active {
+            update::Updater::default()
+        } else {
+            update::Updater::new(session == Mode::Primary)?
+        };
         let standard = dir.join("engine-standard");
         engine::start(&standard);
         let shared =
@@ -139,7 +145,7 @@ impl App {
             blocker,
             run: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs()),
+                .map_or(0, |d| d.as_micros() as u64),
             views: HashMap::new(),
             panel: None,
             transfer,
@@ -149,6 +155,7 @@ impl App {
             ui_ctx,
             win,
             proxy: events.create_proxy(),
+            updater,
             qa,
             shared,
             standard,
@@ -211,13 +218,6 @@ impl App {
         }
     }
 
-    pub fn check_update(&self, asked: bool) {
-        let reply = self.proxy.clone();
-        std::thread::spawn(move || {
-            let _ = reply.send_event(Msg::Update(update::check(), asked));
-        });
-    }
-
     fn message(&mut self, message: Msg, flow: &mut ControlFlow) {
         match message {
             // Serve il bersaglio del ciclo eventi: gestito in `handle`.
@@ -236,6 +236,7 @@ impl App {
                     runtime::DownloadState::Running => "running",
                     runtime::DownloadState::Done => "done",
                     runtime::DownloadState::Failed => "failed",
+                    runtime::DownloadState::Cancelled => "cancelled",
                 };
                 self.script(&format!(
                     "downloadEvent({})",
@@ -254,8 +255,9 @@ impl App {
                 });
                 self.script(&format!("showPermissions({})", serde_json::json!(rows)));
             }
-            Msg::Update(result, asked) => {
-                self.script(&format!("updateResult({result},{asked})"));
+            Msg::Update(event) => {
+                let script = self.updater.handle(event, flow);
+                self.script(&script);
             }
             Msg::Studio(code) => self.script(&code),
             Msg::Preferences(data) => {
@@ -317,6 +319,7 @@ impl App {
                 }
             }
             Msg::Panel(token, index) => self.panel_choice(token, index),
+            Msg::PanelReady(token) => self.script(&format!("panelReady({token})")),
             Msg::ClosePopup(source, token) => {
                 if self.current == source {
                     self.manager.close_if(token)

@@ -10,6 +10,7 @@ use wry::{NewWindowResponse, Rect, WebContext, WebView};
 pub struct Panel {
     pub token: u64,
     pub addons: bool,
+    pub downloads: bool,
     pub keep: Vec<i32>,
     pub _view: WebView,
 }
@@ -19,9 +20,16 @@ impl Panel {
             .ok()
             .filter(|v| v["token"].as_u64() == Some(self.token))
         {
+            let method = if self.downloads {
+                "syncDownloads"
+            } else if self.addons {
+                "syncAddons"
+            } else {
+                return;
+            };
             let _ = self
                 ._view
-                .evaluate_script(&format!("root.syncAddons({})", model["state"]));
+                .evaluate_script(&format!("root.{method}({})", model["state"]));
         }
     }
 }
@@ -73,11 +81,12 @@ pub fn open(
     let size = win.inner_size().to_logical::<f64>(win.scale_factor());
     let width = model["width"].as_f64()?.clamp(240., 390.).min(size.width);
     let addons = model["type"] == "addons";
+    let downloads = model["type"] == "downloads";
     let keep: Vec<i32> = serde_json::from_value(model["keep"].clone()).unwrap_or_default();
     let memo = model["type"] == "utility" && model["extra"]["memo"].is_string();
     let page = model["type"] == "page";
     // L'anteprima non prende il focus e può stare ovunque sotto la barra delle schede.
-    let preview = model["type"] == "preview";
+    let preview = model["type"] == "preview" || (downloads && model["passive"] == true);
     let requested = model["top"].as_f64()?;
     let top = if page { 88. } else { requested.clamp(38., 88.) };
     let height = model["height"]
@@ -107,7 +116,9 @@ pub fn open(
         .with_html(html)
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_ipc_handler(move |req| {
-            if let Ok(index) = req.body().parse::<i32>() {
+            if downloads && req.body() == "ready" {
+                let _ = proxy.send_event(Msg::PanelReady(token));
+            } else if let Ok(index) = req.body().parse::<i32>() {
                 let _ = proxy.send_event(Msg::Panel(token, index));
             } else if memo {
                 if let Ok((0, text)) = serde_json::from_str::<(i32, String)>(req.body())
@@ -132,6 +143,7 @@ pub fn open(
     Some(Panel {
         token,
         addons,
+        downloads,
         keep,
         _view: view,
     })
