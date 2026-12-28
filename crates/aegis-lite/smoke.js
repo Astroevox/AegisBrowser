@@ -59,6 +59,11 @@
       await wait(2000)
     check('seconda scheda', pages.length === 2 && /wikipedia/i.test(current().title))
 
+    // A caricamento finito il sito sposta il cursore nella sua ricerca e il menu,
+    // perdendo il focus, si chiuderebbe: si apre solo dopo.
+    for (let i = 0; i < 20 && !current().visited; i++) await wait(2000)
+    await wait(5000)
+
     mainMenu()
     await wait(6000)
     check('menu sopra la pagina', !!menuActive)
