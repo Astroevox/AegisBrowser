@@ -63,7 +63,7 @@ pub(crate) enum Msg {
     PanelReady(u64),
     Memo(u64, String),
     SuspendReady(u64, u8),
-    Download(u64, PathBuf, &'static str),
+    Download(u64, PathBuf, DownloadState),
     Update(update::Event),
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Script(String),
@@ -120,14 +120,30 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_else(|| "download".to_owned())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum DownloadState {
+    Running,
+    Done,
+    Failed,
+}
+
+fn download_folder() -> PathBuf {
+    dirs::download_dir().unwrap_or_else(data_dir)
+}
+
+fn can_reveal(folder: &Path, path: &Path) -> bool {
+    path.is_absolute() && path.parent() == Some(folder) && path.is_file()
+}
+
 #[derive(Default)]
 struct DownloadQueue {
     next: u64,
-    active: Vec<(u64, String, PathBuf)>,
+    active: HashMap<PathBuf, u64>,
 }
 
 impl DownloadQueue {
-    fn start(&mut self, url: String, folder: &Path, name: &str) -> Option<(u64, PathBuf)> {
+    fn start(&mut self, folder: &Path, name: &str) -> Option<(u64, PathBuf)> {
         let (stem, extension) = match name.rsplit_once('.') {
             Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
             _ => (name, String::new()),
@@ -135,20 +151,15 @@ impl DownloadQueue {
         // Il primo trasferimento può non aver creato ancora il file.
         let path = std::iter::once(folder.join(name))
             .chain((1..1000).map(|n| folder.join(format!("{stem} ({n}){extension}"))))
-            .find(|p| !p.exists() && !self.active.iter().any(|(_, _, dest)| dest == p))?;
+            .find(|p| !p.exists() && !self.active.contains_key(p))?;
         self.next += 1;
-        self.active.push((self.next, url, path.clone()));
+        self.active.insert(path.clone(), self.next);
         Some((self.next, path))
     }
 
-    fn finish(&mut self, url: &str, path: Option<&Path>) -> Option<(u64, PathBuf)> {
-        // WebKitGTK riporta il percorso finale, WKWebView soltanto l'URL.
-        let index = self
-            .active
-            .iter()
-            .position(|(_, src, dst)| src == url && Some(dst.as_path()) == path)
-            .or_else(|| self.active.iter().position(|(_, src, _)| src == url))?;
-        let (key, _, path) = self.active.remove(index);
+    fn finish(&mut self, path: Option<&Path>) -> Option<(u64, PathBuf)> {
+        // Due richieste allo stesso URL possono terminare in ordine inverso.
+        let (path, key) = self.active.remove_entry(path?)?;
         Some((key, path))
     }
 }
@@ -175,7 +186,6 @@ struct App {
     mode: Mode,
     sources: Vec<bookmarks::Source>,
     downloads: Rc<RefCell<DownloadQueue>>,
-    saved_files: HashSet<PathBuf>,
     downloads_hooked: bool,
     updater: update::Updater,
     run: u64,
@@ -265,21 +275,25 @@ impl App {
             let report = self.proxy.clone();
             let done = self.proxy.clone();
             builder = builder
-                .with_download_started_handler(move |url, path| {
-                    let folder = dirs::download_dir().unwrap_or_else(data_dir);
-                    let Some((key, target)) =
-                        started.borrow_mut().start(url, &folder, &file_name(path))
+                .with_download_started_handler(move |_, path| {
+                    let Some((key, target)) = started
+                        .borrow_mut()
+                        .start(&download_folder(), &file_name(path))
                     else {
                         return false;
                     };
                     *path = target;
-                    let _ = report.send_event(Msg::Download(key, path.clone(), "running"));
+                    let _ =
+                        report.send_event(Msg::Download(key, path.clone(), DownloadState::Running));
                     true
                 })
-                .with_download_completed_handler(move |url, target, ok| {
-                    if let Some((key, path)) = finished.borrow_mut().finish(&url, target.as_deref())
-                    {
-                        let state = if ok { "done" } else { "failed" };
+                .with_download_completed_handler(move |_, target, ok| {
+                    if let Some((key, path)) = finished.borrow_mut().finish(target.as_deref()) {
+                        let state = if ok {
+                            DownloadState::Done
+                        } else {
+                            DownloadState::Failed
+                        };
                         let _ = done.send_event(Msg::Download(key, path, state));
                     }
                 });
@@ -386,10 +400,10 @@ impl App {
         }
     }
 
-    /// Mostra la cartella di un file scaricato in questa sessione.
+    /// La cronologia sopravvive al riavvio. Limita la selezione alla cartella di download.
     fn reveal(&self, value: &str) {
         let path = Path::new(value);
-        if !self.saved_files.contains(path) || !path.is_file() {
+        if !can_reveal(&download_folder(), path) {
             return;
         }
         let _ = if cfg!(target_os = "macos") {
@@ -675,9 +689,6 @@ impl App {
                 }
             }
             Msg::Download(key, path, state) => {
-                if state == "done" {
-                    self.saved_files.insert(path.clone());
-                }
                 let size = std::fs::metadata(&path).map_or(0, |m| m.len());
                 self.script(&format!(
                     "downloadEvent({})",
@@ -685,7 +696,7 @@ impl App {
                         "run": self.run, "key": key, "name": file_name(&path),
                         "path": path.to_string_lossy(), "state": state,
                         // WebKit comunica il percorso finale, non la dimensione prevista.
-                        "received": size, "total": if state == "done" { size } else { 0 },
+                        "received": size, "total": if state == DownloadState::Done { size } else { 0 },
                     })
                 ));
             }
@@ -775,7 +786,6 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         mode,
         sources: Vec::new(),
         downloads: Rc::default(),
-        saved_files: HashSet::new(),
         downloads_hooked: false,
         updater: update::Updater::new(mode == Mode::Primary)?,
         run: SystemTime::now()
@@ -867,12 +877,25 @@ fn main() {
 fn repeated_downloads_keep_distinct_files_and_ids() {
     let dir = tempfile::tempdir().unwrap();
     let mut queue = DownloadQueue::default();
-    let url = "https://example.org/a";
-    let (a, first) = queue.start(url.into(), dir.path(), "foto.png").unwrap();
-    let (b, second) = queue.start(url.into(), dir.path(), "foto.png").unwrap();
+    let (a, first) = queue.start(dir.path(), "foto.png").unwrap();
+    let (b, second) = queue.start(dir.path(), "foto.png").unwrap();
     assert_ne!(a, b);
     assert_ne!(first, second);
-    assert_eq!(queue.finish(url, Some(&second)), Some((b, second)));
-    assert_eq!(queue.finish(url, None), Some((a, first)));
-    assert!(queue.finish(url, None).is_none());
+    assert!(queue.finish(None).is_none());
+    assert!(queue.finish(Some(&dir.path().join("altra.png"))).is_none());
+    assert_eq!(queue.finish(Some(&second)), Some((b, second)));
+    assert_eq!(queue.finish(Some(&first)), Some((a, first.clone())));
+    assert!(queue.finish(Some(&first)).is_none());
+}
+
+#[test]
+fn history_can_reveal_saved_files_only_inside_downloads() {
+    let folder = tempfile::tempdir().unwrap();
+    let saved = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    assert!(can_reveal(folder.path(), saved.path()));
+    assert!(!can_reveal(folder.path(), outside.path()));
+    assert!(!can_reveal(folder.path(), Path::new("relativo")));
+    assert!(!can_reveal(folder.path(), &folder.path().join("mancante")));
+    assert!(!can_reveal(folder.path(), folder.path()));
 }

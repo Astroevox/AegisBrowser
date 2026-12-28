@@ -60,19 +60,19 @@ async function check(page) {
   await page.evaluate(() => updateProgress('error'))
   await page.click('#updateLater')
 
-  const transfer = (state, received) =>
+  const transfer = (state, received, key = 7) =>
     page.evaluate(
-      ([state, received]) =>
+      ([state, received, key]) =>
         downloadEvent({
           run: 13,
-          key: 7,
+          key,
           name: 'Cpu_role_icon (1).png',
           path: 'C:/test.png',
           state,
           received,
           total: 1794,
         }),
-      [state, received],
+      [state, received, key],
     )
   await transfer('running', 897)
   const button = page.locator('#downloadButton')
@@ -212,7 +212,7 @@ async function check(page) {
   )
   // Un nuovo file in cima all'elenco non deve spostare l'azione già selezionata.
   await page.locator('#sheet [title="Mostra nella cartella"]').first().focus()
-  await transfer('running', 30)
+  await transfer('running', 30, 73)
   assert.equal(
     await page.evaluate(() => document.activeElement.title),
     'Mostra nella cartella',
@@ -221,6 +221,15 @@ async function check(page) {
     await page.evaluate(() => document.activeElement.parentElement.innerText),
     /72\.txt/,
   )
+  // Un download appena finito deve restare visibile anche con cinque attivi.
+  for (const key of [74, 75, 76, 77, 78]) await transfer('running', 10, key)
+  await transfer('done', 1794, 73)
+  assert.equal(await page.locator('#sheet .downloadRow').count(), 5)
+  assert.match(
+    await page.locator('#sheet .downloadRow').first().innerText(),
+    /1.794 B · Fine/,
+  )
+  assert.match(await button.getAttribute('aria-label'), /5 download in corso/)
   // Un feed personalizzato può aprire solo la pagina, senza avviare il setup.
   await page.evaluate(() =>
     updateResult(

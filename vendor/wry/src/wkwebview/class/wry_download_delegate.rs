@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-License-Identifier: MIT
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use objc2::{define_class, msg_send, rc::Retained, runtime::NSObject, MainThreadOnly};
 use objc2_foundation::{
@@ -15,6 +15,8 @@ use crate::wkwebview::download::{download_did_fail, download_did_finish, downloa
 pub struct WryDownloadDelegateIvars {
   pub started: Option<RefCell<Box<dyn FnMut(String, &mut PathBuf) -> bool + 'static>>>,
   pub completed: Option<Rc<dyn Fn(String, Option<PathBuf>, bool) + 'static>>,
+  // L'identità di WKDownload distingue richieste simultanee allo stesso URL.
+  pub destinations: RefCell<HashMap<*const WKDownload, PathBuf>>,
 }
 
 define_class!(
@@ -44,8 +46,13 @@ define_class!(
     }
 
     #[unsafe(method(download:didFailWithError:resumeData:))]
-    fn download_did_fail(&self, download: &WKDownload, error: &NSError, resume_data: &NSData) {
-      download_did_fail(self, download, error, resume_data);
+    fn download_did_fail(
+      &self,
+      download: &WKDownload,
+      error: &NSError,
+      _resume_data: Option<&NSData>,
+    ) {
+      download_did_fail(self, download, error);
     }
   }
 );
@@ -61,6 +68,7 @@ impl WryDownloadDelegate {
       .set_ivars(WryDownloadDelegateIvars {
         started: download_started_handler.map(|handler| RefCell::new(handler)),
         completed: download_completed_handler,
+        destinations: RefCell::default(),
       });
 
     unsafe { msg_send![super(delegate), init] }

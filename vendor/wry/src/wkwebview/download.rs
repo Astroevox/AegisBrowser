@@ -1,7 +1,7 @@
 use std::{env::current_dir, ptr::null_mut};
 
 use objc2::{rc::Retained, runtime::ProtocolObject, DeclaredClass};
-use objc2_foundation::{NSData, NSError, NSString, NSURLResponse, NSURL};
+use objc2_foundation::{NSError, NSString, NSURLResponse, NSURL};
 use objc2_web_kit::{WKDownload, WKNavigationAction, WKNavigationResponse};
 
 #[cfg(target_os = "ios")]
@@ -43,6 +43,17 @@ pub(crate) fn navigation_download_response(
   }
 }
 
+fn download_url(download: &WKDownload) -> String {
+  unsafe {
+    download
+      .originalRequest()
+      .and_then(|request| request.URL())
+      .and_then(|url| url.absoluteString())
+      .map(|url| url.to_string())
+      .unwrap_or_default()
+  }
+}
+
 pub(crate) fn download_policy(
   this: &WryDownloadDelegate,
   download: &WKDownload,
@@ -51,8 +62,6 @@ pub(crate) fn download_policy(
   completion_handler: &block2::Block<dyn Fn(*const NSURL)>,
 ) {
   unsafe {
-    let request = download.originalRequest().unwrap();
-    let url = request.URL().unwrap().absoluteString().unwrap();
     let suggested_filename = suggested_filename.to_string();
     let mut download_destination =
       dirs::download_dir().unwrap_or_else(|| current_dir().unwrap_or_default());
@@ -74,10 +83,15 @@ pub(crate) fn download_policy(
     let started_fn = &this.ivars().started;
     if let Some(started_fn) = started_fn {
       let mut started_fn = started_fn.borrow_mut();
-      match started_fn(url.to_string().to_string(), &mut download_destination) {
+      match started_fn(download_url(download), &mut download_destination) {
         true => {
           let path = NSString::from_str(&download_destination.display().to_string());
           let ns_url = NSURL::fileURLWithPath_isDirectory(&path, false);
+          this
+            .ivars()
+            .destinations
+            .borrow_mut()
+            .insert(std::ptr::from_ref(download), download_destination);
           (*completion_handler).call((Retained::as_ptr(&ns_url),))
         }
         false => (*completion_handler).call((null_mut(),)),
@@ -90,33 +104,30 @@ pub(crate) fn download_policy(
   }
 }
 
-pub(crate) fn download_did_finish(this: &WryDownloadDelegate, download: &WKDownload) {
-  unsafe {
-    let original_request = download.originalRequest().unwrap();
-    let url = original_request.URL().unwrap().absoluteString().unwrap();
-    if let Some(completed_fn) = this.ivars().completed.clone() {
-      completed_fn(url.to_string(), None, true);
-    }
+fn complete(this: &WryDownloadDelegate, download: &WKDownload, success: bool) {
+  let destination = this
+    .ivars()
+    .destinations
+    .borrow_mut()
+    .remove(&std::ptr::from_ref(download));
+  if let Some(completed_fn) = &this.ivars().completed {
+    completed_fn(download_url(download), destination, success);
   }
+}
+
+pub(crate) fn download_did_finish(this: &WryDownloadDelegate, download: &WKDownload) {
+  complete(this, download, true);
 }
 
 pub(crate) fn download_did_fail(
   this: &WryDownloadDelegate,
   download: &WKDownload,
-  error: &NSError,
-  _resume_data: &NSData,
+  _error: &NSError,
 ) {
-  unsafe {
-    #[cfg(debug_assertions)]
-    {
-      let description = error.localizedDescription().to_string();
-      eprintln!("Download failed with error: {description}");
-    }
-
-    let original_request = download.originalRequest().unwrap();
-    let url = original_request.URL().unwrap().absoluteString().unwrap();
-    if let Some(completed_fn) = this.ivars().completed.clone() {
-      completed_fn(url.to_string(), None, false);
-    }
+  #[cfg(debug_assertions)]
+  {
+    let description = _error.localizedDescription().to_string();
+    eprintln!("Download failed with error: {description}");
   }
+  complete(this, download, false);
 }

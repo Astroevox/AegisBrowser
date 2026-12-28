@@ -683,8 +683,8 @@ pub struct WebViewAttributes<'a> {
   ///
   /// ## Platform-specific:
   ///
-  /// - **macOS**: The second parameter indicating the path the file was saved to, is always empty,
-  ///   due to API limitations.
+  /// - **macOS, Linux**: una volta accettato il download viene restituita la destinazione
+  ///   scelta anche in caso di errore.
   pub download_completed_handler: Option<Rc<dyn Fn(String, Option<PathBuf>, bool) + 'static>>,
 
   /// A new window request handler to decide if incoming url is allowed to be opened.

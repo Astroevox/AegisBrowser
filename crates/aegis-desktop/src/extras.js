@@ -54,8 +54,12 @@ function downloadEvent(item) {
   const index = downloads.findIndex((x) => x.id === id)
   const previous = downloads[index]?.state
   const next = { ...item, id }
+  // Il progresso non sposta la riga. Un file appena terminato torna in cima.
   if (index < 0) downloads.unshift(next)
-  else downloads[index] = next
+  else if (previous !== item.state && item.state !== 'running') {
+    downloads.splice(index, 1)
+    downloads.unshift(next)
+  } else downloads[index] = next
   if (item.state !== 'running') {
     let completed = 0
     downloads = downloads.filter(
@@ -135,6 +139,13 @@ function downloadStatus(x) {
       : 'In corso…'
 }
 
+function downloadAction(item) {
+  if (item.state === 'done') return () => send('downloadReveal', item.path)
+  if (item.state === 'running' && !document.body.classList.contains('lite'))
+    return () => send('downloadCancel', String(item.key))
+  return null
+}
+
 function downloadMenu(preview = null) {
   const button = $('#downloadButton')
   if (!preview) button.classList.remove('fresh')
@@ -147,25 +158,13 @@ function downloadMenu(preview = null) {
   const history = menu.push(() => library('downloads'))
   const actions = new Map()
   function rows() {
-    const recent = preview
-      ? [preview]
-      : downloads
-          .filter((x) => x.state === 'running')
-          .concat(downloads.filter((x) => x.state !== 'running'))
-          .slice(0, 5)
+    const recent = preview ? [preview] : downloads.slice(0, 5)
     return recent.map((x) => {
-      const done = x.state === 'done'
-      const cancel =
-        x.state === 'running' && !document.body.classList.contains('lite')
       const key = x.id + ':' + x.state
-      if ((cancel || done) && !actions.has(key))
-        actions.set(
-          key,
-          menu.push(() => {
-            if (done) send('downloadReveal', x.path)
-            else send('downloadCancel', String(x.key))
-          }),
-        )
+      if (!actions.has(key)) {
+        const action = downloadAction(x)
+        if (action) actions.set(key, menu.push(action))
+      }
       return {
         name: x.name,
         status: downloadStatus(x),
@@ -199,19 +198,14 @@ function renderDownloads() {
       text = elem('span', 'ellipsis', item.name)
     text.append(elem('small', '', downloadStatus(item)))
     row.append(text)
-    if (item.state === 'running' && !document.body.classList.contains('lite'))
+    const action = downloadAction(item)
+    if (action)
       row.append(
-        btn('Annulla download', 'close', () =>
-          send('downloadCancel', String(item.key)),
-        ),
+        item.state === 'done'
+          ? btn('Mostra nella cartella', 'folder', action)
+          : btn('Annulla download', 'close', action),
       )
-    else if (item.state !== 'running') {
-      if (item.state === 'done')
-        row.append(
-          btn('Mostra nella cartella', 'folder', () =>
-            send('downloadReveal', item.path),
-          ),
-        )
+    if (item.state !== 'running') {
       row.append(
         btn('Togli dall’elenco', 'trash', () => {
           downloads = downloads.filter((x) => x !== item)

@@ -10,7 +10,7 @@ use http::{header::CONTENT_TYPE, HeaderName, HeaderValue, Request, Response as H
 use soup::{MessageHeaders, MessageHeadersType};
 use std::{
   borrow::Cow,
-  cell::RefCell,
+  cell::{Cell, RefCell},
   env::current_dir,
   path::{Path, PathBuf},
   rc::Rc,
@@ -310,9 +310,12 @@ impl WebContextExt for super::WebContext {
     let context = &self.os.context;
 
     let download_started_handler = Rc::new(RefCell::new(download_started_handler));
-    let failed = Rc::new(RefCell::new(false));
 
     context.connect_download_started(move |_context, download| {
+      // L'esito e il percorso appartengono al singolo download, anche in caso di errore.
+      let failed = Rc::new(Cell::new(false));
+      let destination = Rc::new(Cell::new(None));
+      let target = destination.clone();
       let download_started_handler = download_started_handler.clone();
       download.connect_decide_destination(move |download, suggested_filename| {
         if let Some(uri) = download.request().and_then(|req| req.uri()) {
@@ -351,7 +354,13 @@ impl WebContextExt for super::WebContext {
             }
 
             if download_started_handler(uri, &mut download_destination) {
-              download.set_destination(&download_destination.to_string_lossy());
+              // Anche WebKitGTK 2.38 accetta un URI file. Al chiamante resta il percorso.
+              let uri = glib::filename_to_uri(&download_destination, None);
+              target.set(Some(download_destination));
+              match uri {
+                Ok(uri) => download.set_destination(&uri),
+                Err(_) => download.cancel(),
+              }
             } else {
               download.cancel();
             }
@@ -364,26 +373,17 @@ impl WebContextExt for super::WebContext {
       download.connect_failed({
         let failed = failed.clone();
         move |_, _error| {
-          *failed.borrow_mut() = true;
+          failed.set(true);
         }
       });
 
       if let Some(download_completed_handler) = download_completed_handler.clone() {
-        download.connect_finished({
-          let failed = failed.clone();
-          move |download| {
-            if let Some(uri) = download.request().and_then(|req| req.uri()) {
-              let failed = *failed.borrow();
-              let uri = uri.to_string();
-              download_completed_handler(
-                uri,
-                (!failed)
-                  .then(|| download.destination().map(PathBuf::from))
-                  .flatten(),
-                !failed,
-              )
-            }
-          }
+        download.connect_finished(move |download| {
+          let uri = download
+            .request()
+            .and_then(|req| req.uri())
+            .unwrap_or_default();
+          download_completed_handler(uri.to_string(), destination.take(), !failed.get());
         });
       }
     });
