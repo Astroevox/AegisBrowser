@@ -2,10 +2,10 @@
 
 # AegisBrowser
 
-A lean, private Windows browser written in Rust.
+A lean, private browser written in Rust for Windows, Linux and macOS.
 
 ![Version](https://img.shields.io/github/v/release/astroplanet04/AegisBrowser)
-![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6)
 ![Rust](https://img.shields.io/badge/built%20with-Rust-DEA584)
 ![License](https://img.shields.io/badge/license-Proprietary-lightgrey)
 
@@ -17,11 +17,13 @@ A lean, private Windows browser written in Rust.
 
 ## Why Aegis
 
-Aegis is a native Windows shell written in Rust, built on Microsoft Edge WebView2. Pages are rendered by the Chromium engine inside WebView2; Aegis does not ship an engine of its own. What Aegis adds is the browser around it: vertical tabs, split view, a side panel, content blocking, on-device translation, a reading mode for dyslexia, and an interface that stays out of the way.
+Aegis is a native shell written in Rust around the web engine of your system: Microsoft Edge WebView2 (Chromium) on Windows, WebKit on Linux and macOS. It does not ship an engine of its own. What Aegis adds is the browser around it: vertical tabs, split view, a side panel, content blocking, on-device translation, a reading mode for dyslexia, and an interface that stays out of the way.
 
 The user interface is currently in Italian.
 
 ## Built to use little memory
+
+This section applies to the Windows version. Memory use on Linux and macOS has not been measured.
 
 Measured with five real websites open, on one Windows 11 PC. The figures cover the whole app, including all WebView2 processes.
 
@@ -39,6 +41,8 @@ The Aegis Rust process alone uses about 7 MB. Results vary with the sites you op
 - **Block lists are stored as compact 64-bit fingerprints.**
 
 ## Features
+
+The full list is for Windows. See [Linux and macOS](#linux-and-macos) for what differs there.
 
 **Tabs and layout**
 - Vertical tabs, tab groups and split view
@@ -62,14 +66,43 @@ The Aegis Rust process alone uses about 7 MB. Results vary with the sites you op
 
 ## Install
 
-1. Download `AegisBrowser-Setup.exe` from the [latest release](https://github.com/astroplanet04/AegisBrowser/releases/latest).
-2. Run it on Windows x64. You need the Microsoft Edge WebView2 Runtime.
+Download the file for your system from the [latest release](https://github.com/astroplanet04/AegisBrowser/releases/latest).
 
-The installer is not signed, so Windows SmartScreen may ask you to confirm before running it.
+**Windows x64:** run `AegisBrowser-Setup.exe`. You need the Microsoft Edge WebView2 Runtime. The installer is not signed, so Windows SmartScreen may ask you to confirm.
+
+**Linux x86-64** (Ubuntu 22.04, Debian 12 or newer):
+
+```bash
+sudo apt install ./AegisBrowser-linux-amd64.deb
+```
+
+**macOS 12 or newer** (Intel and Apple Silicon): open `AegisBrowser-macos.dmg` and drag AegisBrowser to Applications. The app is not notarized by Apple, so macOS blocks the first launch. Right-click the app and choose Open. On macOS 15 and newer, try to open it, then go to System Settings, Privacy & Security, and choose Open Anyway.
 
 **Updates:** when a newer release exists, Aegis shows a notice at startup with a Download button. It never installs updates on its own.
 
+## Linux and macOS
+
+These versions are smaller than the Windows one. They are tested automatically on GitHub's virtual machines, not yet on real hardware.
+
+They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and the update notice. Ads and trackers are blocked by WebKit using the same lists.
+
+Not available:
+
+- Chrome Web Store extensions
+- On-device translation
+- Blocked-request counter
+- Site permission management, password autofill settings and tab session import
+- Read aloud on Linux
+
+Other differences:
+
+- Right after startup, blocking is not active until the lists are compiled. This can take a while on the first run.
+- Saved secrets are encrypted with a key file in your user folder, which protects less than Windows DPAPI.
+- Each launch starts a new window process.
+
 ## Keyboard shortcuts
+
+On macOS use `Cmd` in place of `Ctrl`.
 
 | Shortcut | Action |
 | --- | --- |
@@ -95,7 +128,9 @@ You need Rust with the `x86_64-pc-windows-gnu` toolchain, `windres` and Inno Set
 .\installer\build-setup.ps1
 ```
 
-The version is set only in `crates/aegis-desktop/Cargo.toml`. To publish a release, create a tag `vX.Y.Z` and attach `AegisBrowser-Setup.exe`.
+Linux and macOS packages are built by `.github/workflows/unix.yml`, using the scripts in `crates/aegis-lite/packaging`.
+
+The version is set in `crates/aegis-desktop/Cargo.toml` and `crates/aegis-lite/Cargo.toml`, which must match. To publish a release, create a tag `vX.Y.Z` and attach the three packages.
 
 Checks:
 
@@ -109,7 +144,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 
 | Path | Contents |
 | --- | --- |
-| `crates/aegis-desktop` | The browser |
+| `crates/aegis-desktop` | The Windows browser and the shared interface |
+| `crates/aegis-lite` | The Linux and macOS browser |
 | `crates/aegis-extension-host` | WebView2 bindings |
 | `installer` | Build and check scripts |
 | `server/sync` | PHP sync server |

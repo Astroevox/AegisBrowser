@@ -1,10 +1,16 @@
-# AegisBrowser 0.17.0
+# AegisBrowser 0.18.0
 
 `main.rs` avvia il programma, `app.rs` tiene stato ed eventi, `commands.rs` i comandi tipizzati della barra, `page.rs` le viste. `popup.rs`, `blocker.rs`, `update.rs` e `session_mode.rs` contengono le funzioni omonime. La diagnostica (`qa.rs`) è compilata solo con la feature `qa`. Ogni finestra aggiuntiva è un processo separato sullo stesso profilo WebView2.
 
 Il passaggio a schermo intero parte dall’evento ContainsFullScreenElementChanged del controllo WebView2 della scheda attiva. La finestra Tao usa il monitor corrente e conserva il posizionamento precedente. La WebView della barra viene nascosta e la pagina occupa l’intera area client. La modalità F11 e quella del documento sono distinte.
 
 Risparmio memoria usa TrySuspend e Resume per le pagine inattive, dopo aver controllato scheda corrente, stato del lettore, visibilità del controllo nativo e presenza di audio. Il profilo della barra usa MemoryUsageTargetLevel, senza sospendere i timer. Gli esiti asincroni di sospensione vengono confrontati con la scheda attiva prima di applicarli. Il rilascio manuale elimina la WebView della sola scheda selezionata e cambia ID per evitare che eventi tardivi del documento precedente la modifichino.
+
+## Linux e macOS
+
+`crates/aegis-lite` è un secondo programma sul motore WebKit di sistema. Non copia l’interfaccia: include con `#[path]` i moduli portabili di aegis-desktop (indirizzi, disposizione, pagina della barra, blocco, preferiti, sincronizzazione, aggiornamenti) e gli stessi file HTML, CSS e JavaScript. `lite.css` e `lite.js` nascondono le funzioni assenti. `platform.rs` contiene le sole parti diverse: su Linux le viste stanno in un `gtk::Fixed`, su macOS sono figlie della finestra. `rules.rs` traduce le liste nel formato dei content blocker di WebKit, che le compila in secondo piano e le applica dentro il motore. `runtime.rs` cifra i segreti con AES-256-GCM e una chiave in un file leggibile solo dall’utente. Su Windows il programma si compila solo per provare il guscio comune, senza blocco.
+
+`smoke.js` è la prova guidata della CI (`unix.yml`), attiva solo con la feature `qa`: parte quando la barra è pronta, controlla blocco, schede, menu e impostazioni e salva le schermate.
 
 ## Interfaccia a margini
 
