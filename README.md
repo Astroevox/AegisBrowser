@@ -34,7 +34,8 @@ Measured with five real websites open, on one Windows 11 PC. The figures cover t
 
 The Aegis Rust process alone uses about 7 MB. Results vary with the sites you open, your extensions and your hardware.
 
-- **GPU process disabled and one renderer per site** (Light mode, on by default). It can be turned off in Settings, and a restart is needed. With it on, video and 3D/WebGL content use more CPU.
+- **Fewer processes.** Graphics and networking run inside the main WebView2 process, so Task Manager shows five Aegis entries instead of seven, plus one per open site.
+- **GPU acceleration disabled and one renderer per site** (Light mode, on by default). It can be turned off in Settings, and a restart is needed. With it on, video and 3D/WebGL content use more CPU.
 - **Background tabs are suspended after 10 seconds.**
 - **Suspended tabs are unloaded after 5 minutes** and reloaded when reopened. Pinned tabs, tabs playing audio or video, tabs with unsent text, split view, and tabs open while downloads are running are left alone.
 - **The side panel is freed when closed.**
