@@ -16,10 +16,11 @@ CloseApplications=no
 UsePreviousAppDir=no
 DefaultDirName={localappdata}\AegisBrowserIsolatedQA
 #else
+; L'AppId resta quello della prima versione: cambiarlo romperebbe gli aggiornamenti.
 AppId=AegisBrowserPreview
 DefaultDirName={localappdata}\Programs\AegisBrowser
 #endif
-AppName=AegisBrowser Preview
+AppName=AegisBrowser
 AppVersion={#AppVer}
 VersionInfoVersion={#AppVer}.0
 VersionInfoProductName=AegisBrowser
@@ -106,6 +107,9 @@ begin
 end;
 [InstallDelete]
 Type: files; Name: "{app}\FUNZIONI.md"
+; Collegamenti delle versioni chiamate «AegisBrowser Preview».
+Type: files; Name: "{userprograms}\AegisBrowser Preview.lnk"
+Type: files; Name: "{userdesktop}\AegisBrowser Preview.lnk"
 [Files]
 Source: "{#Loader}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BrowserSource}"; DestName: "aegis-browser.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -119,13 +123,13 @@ Source: "crates\aegis-desktop\lang\source.json"; DestDir: "{app}\Licenze"; Flags
 Source: "vendor\wry\LICENSE-MIT"; DestDir: "{app}\Licenze"; DestName: "Wry-MIT.txt"; Flags: ignoreversion
 #ifndef QA
 [Icons]
-Name: "{userprograms}\AegisBrowser Preview"; Filename: "{app}\aegis-browser.exe"; IconFilename: "{app}\aegis.ico"
-Name: "{userdesktop}\AegisBrowser Preview"; Filename: "{app}\aegis-browser.exe"; IconFilename: "{app}\aegis.ico"; Tasks: desktopicon
+Name: "{userprograms}\AegisBrowser"; Filename: "{app}\aegis-browser.exe"; IconFilename: "{app}\aegis.ico"
+Name: "{userdesktop}\AegisBrowser"; Filename: "{app}\aegis-browser.exe"; IconFilename: "{app}\aegis.ico"; Tasks: desktopicon
 #endif
 [Run]
 Filename: "{app}\aegis-browser.exe"; Parameters: "{#RestartArgs}"; Flags: nowait; Check: IsAegisUpdate
 #ifndef QA
-Filename: "{app}\aegis-browser.exe"; Description: "Avvia AegisBrowser Preview"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\aegis-browser.exe"; Description: "Avvia AegisBrowser"; Flags: postinstall nowait skipifsilent unchecked
 #endif
 
 
