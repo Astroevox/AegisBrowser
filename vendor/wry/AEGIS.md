@@ -9,3 +9,6 @@ attaches it with custom protocols, so `NewWindowResponse::Create` hung on web pa
 WebKitGTK and WKWebView report the chosen destination on completion or failure.
 This keeps concurrent downloads from the same URL distinct. WebKitGTK also tracks
 failures per download so that one error cannot affect later transfers.
+
+WebView2 IPC messages whose source address the http crate rejects are dropped
+instead of panicking (release builds use panic=abort).

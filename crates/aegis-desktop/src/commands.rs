@@ -24,6 +24,11 @@ pub enum Op {
     ChromeStore,
     ClosePopup,
     Compact,
+    CrashFolder,
+    /// Provoca un arresto vero, per provare il registro.
+    #[cfg(feature = "qa")]
+    CrashTest,
+    Dns,
     DownloadCancel,
     DownloadReveal,
     Drag,
@@ -41,7 +46,12 @@ pub enum Op {
     PermissionList,
     PermissionReset,
     PrivateWindow,
+    ProfileDelete,
+    ProfileList,
+    ProfileOpen,
+    ProfileSave,
     Original,
+    Passwords,
     Panel,
     PanelSync,
     Print,
@@ -114,6 +124,7 @@ impl App {
         match op {
             Op::Ready => {
                 self.ui_ready = true;
+                self.features_ready();
                 self.updater.check(&self.proxy, false);
                 for url in std::mem::take(&mut self.waiting) {
                     self.open_tab(&url);
@@ -124,12 +135,31 @@ impl App {
             Op::BookmarkSources => self.bookmark_sources(),
             Op::LayoutChange => self.set_layout(&value),
             Op::PageColor => self.page_color(id),
+            Op::Passwords => {
+                let host = crate::passwords::Host {
+                    views: &self.views,
+                    current: self.current,
+                    scale: self.win.scale_factor(),
+                    proxy: &self.proxy,
+                };
+                if let Some(code) = self.passwords.command(id, &value, &host) {
+                    self.script(&code);
+                }
+            }
             Op::Side => self.side(&value),
             Op::Speak => self.speak(id, &value),
             Op::Stats => self.privacy_stats(id),
             Op::SyncNow => self.sync_now(&value),
             Op::SyncSetup => self.sync_setup(&value),
             Op::Thumb => self.thumbnail(id),
+            Op::CrashFolder => self.crash_folder(),
+            #[cfg(feature = "qa")]
+            Op::CrashTest => panic!("Arresto di prova: {value}"),
+            Op::Dns => self.set_dns(&value),
+            Op::ProfileDelete => self.profile_delete(&value),
+            Op::ProfileList => self.profile_list(None),
+            Op::ProfileOpen => self.profile_open(&value),
+            Op::ProfileSave => self.profile_save(&value),
             Op::Shield => self.blocker.configure(&value),
             Op::UpdateCheck => self.updater.check(&self.proxy, true),
             Op::UpdateInstall => self.updater.install(&self.proxy, &value),
@@ -323,7 +353,7 @@ impl App {
 
     fn new_window(&mut self, mode: Mode, value: &str) {
         let url = external(value);
-        if !self.qa.active && session_mode::spawn(mode, url.as_deref()).is_err() {
+        if !self.qa.active && session_mode::spawn(mode, url.as_deref(), &self.place.id).is_err() {
             self.script("inform('Nuova finestra','Impossibile aprire un’altra finestra.')");
         }
     }
@@ -492,6 +522,9 @@ mod tests {
         assert_eq!(Op::parse("sessionList"), Some(Op::SessionList));
         assert_eq!(Op::parse("chromeStore"), Some(Op::ChromeStore));
         assert_eq!(Op::parse("updateInstall"), Some(Op::UpdateInstall));
+        assert_eq!(Op::parse("profileOpen"), Some(Op::ProfileOpen));
+        // L'arresto di prova non esiste nella versione distribuita.
+        assert_eq!(Op::parse("crashTest").is_some(), cfg!(feature = "qa"));
         assert_eq!(Op::parse("unknown"), None);
     }
 }

@@ -249,6 +249,7 @@ function showState() {
   pane.hidden = !p.library
   if (p.library) renderLibrary(p.library)
   studio.changed()
+  passwords.changed()
 }
 function select(n) {
   const p = pages.find((x) => x.id === n)

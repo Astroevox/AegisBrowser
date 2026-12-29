@@ -5,7 +5,12 @@ use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
 };
-use std::{fs, io, io::Write, path::PathBuf};
+use std::{
+    fs, io,
+    io::Write,
+    path::PathBuf,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 fn key_file() -> PathBuf {
     crate::data_dir().join("device.key")
@@ -75,6 +80,71 @@ pub fn unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
         )
         .map_err(|_| broken())?;
     Ok(plain.to_vec())
+}
+
+/// Copia un segreto. Il numero distingue le copie: l'attesa di una vecchia non
+/// deve svuotare quella nuova.
+pub fn copy_secret(text: &str) -> io::Result<u32> {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    clipboard::write(text).map(|()| NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Svuota gli appunti se contengono ancora lo stesso segreto.
+pub fn clear_secret(_ticket: u32, text: &str) {
+    if clipboard::read().as_deref() == Some(text) {
+        let _ = clipboard::write("");
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod clipboard {
+    fn board() -> gtk::Clipboard {
+        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD)
+    }
+    pub fn write(text: &str) -> std::io::Result<()> {
+        board().set_text(text);
+        Ok(())
+    }
+    pub fn read() -> Option<String> {
+        board().wait_for_text().map(|text| text.to_string())
+    }
+}
+
+/// Il testo passa dallo standard input: non compare tra gli argomenti.
+#[cfg(target_os = "macos")]
+mod clipboard {
+    use std::{
+        io::{self, Write},
+        process::{Command, Stdio},
+    };
+    pub fn write(text: &str) -> io::Result<()> {
+        let mut copy = Command::new("/usr/bin/pbcopy")
+            .env("LC_CTYPE", "UTF-8")
+            .stdin(Stdio::piped())
+            .spawn()?;
+        if let Some(mut input) = copy.stdin.take() {
+            input.write_all(text.as_bytes())?;
+        }
+        copy.wait().map(drop)
+    }
+    pub fn read() -> Option<String> {
+        let output = Command::new("/usr/bin/pbpaste")
+            .env("LC_CTYPE", "UTF-8")
+            .output()
+            .ok()?;
+        String::from_utf8(output.stdout).ok()
+    }
+}
+
+/// Su Windows questo programma si compila solo per provare il guscio comune.
+#[cfg(windows)]
+mod clipboard {
+    pub fn write(_: &str) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+    pub fn read() -> Option<String> {
+        None
+    }
 }
 
 #[cfg(test)]

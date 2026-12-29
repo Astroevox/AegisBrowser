@@ -13,6 +13,17 @@ if (!$loader) { throw 'WebView2Loader.dll non trovata' }
 & $compiler /Q /DQA "/DLoader=$($loader.FullName)" /Otarget /FAegisUpdateQa setup.iss
 if ($LASTEXITCODE) { throw 'Build del setup QA fallita' }
 
+# Firma vera, controllata dallo stesso codice Rust del browser. La firma è legata
+# al nome AegisUpdateQa.exe, quindi non vale per il pacchetto distribuito.
+$qa = Get-Item -LiteralPath 'target\AegisUpdateQa.exe'
+$wanted = [regex]::Match((Get-Content crates\aegis-desktop\Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+node installer\sign.cjs sign $qa.FullName $wanted
+if ($LASTEXITCODE) { throw 'Firma del setup QA fallita' }
+$env:AEGIS_SIGNED_FILE = $qa.FullName
+try { cargo test -p aegis-desktop --features qa update::tests::signed_file -- --ignored --exact }
+finally { Remove-Item Env:AEGIS_SIGNED_FILE }
+if ($LASTEXITCODE) { throw 'Firma rifiutata dal browser' }
+
 # Usiamo un processo temporaneo al posto del browser per controllare che il
 # setup aspetti la chiusura prima di scrivere nella cartella di destinazione.
 $dest = Join-Path (Resolve-Path target).Path ('Aegis QA ' + [Guid]::NewGuid().ToString('N'))

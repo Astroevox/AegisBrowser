@@ -637,13 +637,14 @@ impl InnerWebView {
       let _span = tracing::info_span!(parent: None, "wry::ipc::handle").entered();
 
       if let Some(js) = msg.js_value() {
-        if let Some(ipc_handler) = &ipc_handler {
-          ipc_handler(
-            Request::builder()
-              .uri(webview.uri().unwrap().to_string())
-              .body(js.to_string())
-              .unwrap(),
-          );
+        // Aegis: niente panic su indirizzi assenti o rifiutati dal crate http.
+        if let (Some(ipc_handler), Some(uri)) = (&ipc_handler, webview.uri()) {
+          if let Ok(request) = Request::builder()
+            .uri(uri.to_string())
+            .body(js.to_string())
+          {
+            ipc_handler(request);
+          }
         }
       }
     });

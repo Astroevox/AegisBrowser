@@ -282,6 +282,8 @@ function renderPanel(root, data, emit) {
       input.focus()
     }
     data.items.forEach(entry)
+  } else if (data.type === 'passwords') {
+    renderPasswords(root, data, emit)
   } else if (data.type === 'languages') {
     root.append(elem('h3', '', data.extra.title))
     root.append(elem('p', 'translateHint', data.extra.note))

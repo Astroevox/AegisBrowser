@@ -6,6 +6,8 @@
  * GET   restituisce il blocco e la sua versione (404 se l'account non esiste).
  * POST  lo sostituisce solo se X-Aegis-Version è la versione attuale, altrimenti
  *       409. Con versione 0 crea l'account, se la registrazione è permessa.
+ *
+ * Dopo 20 accessi rifiutati in 15 minuti un IP riceve 429 fino alla scadenza.
  */
 declare(strict_types=1);
 
@@ -26,6 +28,11 @@ const AEGIS_SYNC_DATA = '';
 // ------------------------------------------------------------------------ Limiti
 // Deve coincidere con MAX_BLOB in sync.rs.
 const MAX_BYTES = 6 * 1024 * 1024;
+// Accessi rifiutati (401 e 403) concessi a un IP in una finestra di secondi.
+const MAX_FAILURES = 20;
+const FAILURE_WINDOW = 15 * 60;
+// IP ricordati insieme: oltre si scartano i più vecchi.
+const MAX_CLIENTS = 2000;
 // Se la cartella finisse nel sito, aprire un file dal web non mostra nulla.
 const GUARD = "<?php http_response_code(404); __halt_compiler();\n";
 
@@ -77,6 +84,92 @@ function data_dir(): string
         @file_put_contents("$dir/.htaccess", "Require all denied\n");
     }
     return $dir;
+}
+
+/** Hash dell'IP. Un cliente IPv6 dispone di un'intera /64, che conta come uno. */
+function client_id(): string
+{
+    $address = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $raw = @inet_pton($address);
+    if ($raw !== false && strlen($raw) === 16) {
+        $mapped = strncmp($raw, str_repeat("\0", 10) . "\xff\xff", 12) === 0;
+        $raw = $mapped ? substr($raw, 12) : substr($raw, 0, 8);
+    }
+    return substr(hash('sha256', $raw === false ? $address : $raw), 0, 32);
+}
+
+/**
+ * Voci ancora valide: hash dell'IP => [inizio della finestra, errori]. Un file
+ * rovinato vale come vuoto, per non chiudere fuori tutti.
+ * @param resource $handle
+ */
+function read_failures($handle): array
+{
+    $raw = (string) stream_get_contents($handle);
+    $list = strncmp($raw, GUARD, strlen(GUARD)) === 0
+        ? json_decode(substr($raw, strlen(GUARD)), true)
+        : null;
+    $now = time();
+    return array_filter(is_array($list) ? $list : [], static function ($entry) use ($now): bool {
+        return is_array($entry) && is_int($entry[0] ?? null) && is_int($entry[1] ?? null)
+            && $entry[0] <= $now && $now - $entry[0] < FAILURE_WINDOW;
+    });
+}
+
+/** @return never */
+function too_many(int $since): void
+{
+    header('Retry-After: ' . max(1, $since + FAILURE_WINDOW - time()));
+    fail(429, 'attempts');
+}
+
+/** Ferma un IP con troppi errori. Senza errori recenti costa un solo stat. */
+function check_attempts(string $dir): void
+{
+    $path = "$dir/attempts.php";
+    $changed = @filemtime($path);
+    if ($changed === false) {
+        return;
+    }
+    if (time() - $changed >= FAILURE_WINDOW) {
+        // Sono scadute tutte le voci: si toglie il file, senza conservare gli hash.
+        @unlink($path);
+        return;
+    }
+    $handle = @fopen($path, 'rb');
+    if ($handle === false) {
+        return;
+    }
+    flock($handle, LOCK_SH);
+    $entry = read_failures($handle)[client_id()] ?? null;
+    fclose($handle);
+    if ($entry !== null && $entry[1] >= MAX_FAILURES) {
+        too_many($entry[0]);
+    }
+}
+
+/** Registra un accesso rifiutato e risponde. @return never */
+function refuse(string $dir, int $status, string $code): void
+{
+    $handle = @fopen("$dir/attempts.php", 'c+b');
+    if ($handle !== false && flock($handle, LOCK_EX)) {
+        $list = read_failures($handle);
+        $id = client_id();
+        [$since, $count] = $list[$id] ?? [time(), 0];
+        // Anche le richieste partite insieme si contano una per una.
+        if ($count >= MAX_FAILURES) {
+            fclose($handle);
+            too_many($since);
+        }
+        unset($list[$id]);
+        $list = array_slice($list, -(MAX_CLIENTS - 1), null, true);
+        $list[$id] = [$since, $count + 1];
+        rewind($handle);
+        ftruncate($handle, 0);
+        fwrite($handle, GUARD . json_encode($list));
+        fclose($handle);
+    }
+    fail($status, $code);
 }
 
 /** @return resource */
@@ -138,7 +231,7 @@ function check_registration(string $dir): void
     $key = setting('AEGIS_SYNC_KEY');
     $given = $_SERVER['HTTP_X_AEGIS_REGISTER'] ?? '';
     if (strlen($key) < 16 || !is_string($given) || !hash_equals($key, $given)) {
-        fail(403, 'registration');
+        refuse($dir, 403, 'registration');
     }
     $files = @scandir($dir);
     if ($files === false) {
@@ -146,7 +239,7 @@ function check_registration(string $dir): void
     }
     $accounts = preg_grep('/^[0-9a-f]{32}\.php$/D', $files);
     if (count($accounts) >= (int) setting('AEGIS_SYNC_MAX_ACCOUNTS')) {
-        fail(403, 'accounts');
+        refuse($dir, 403, 'accounts');
     }
 }
 
@@ -156,7 +249,7 @@ function authorize(?array $record, string $hash, string $dir): void
     if ($record === null) {
         check_registration($dir);
     } elseif (!hash_equals($record['token'], $hash)) {
-        fail(401, 'token');
+        refuse($dir, 401, 'token');
     }
 }
 
@@ -173,6 +266,7 @@ $account = field('ACCOUNT', '[0-9a-f]{32}');
 $hash = hash('sha256', field('TOKEN', '[0-9a-f]{64}'));
 $dir = data_dir();
 $path = "$dir/$account.php";
+check_attempts($dir);
 
 $lock = lock($dir, LOCK_SH);
 $record = load($path);
@@ -191,7 +285,7 @@ if ($method === 'GET') {
 
 // Primo controllo senza corpo, poi lettura fuori dal blocco: una connessione
 // lenta non ferma gli altri PC.
-$base = (int) field('VERSION', '[0-9]{1,15}');
+$base = (int) field('VERSION', '0|[1-9][0-9]{0,14}');
 $digest = field('DIGEST', '[0-9a-f]{64}');
 authorize($record, $hash, $dir);
 fclose($lock);

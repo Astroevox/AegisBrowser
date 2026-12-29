@@ -916,7 +916,11 @@ impl InnerWebView {
 
         #[cfg(feature = "tracing")]
         let _span = tracing::info_span!(parent: None, "wry::ipc::handle").entered();
-        ipc_handler(Request::builder().uri(url).body(js).unwrap());
+        // Aegis: an address the http crate rejects (e.g. too long) drops the
+        // message instead of panicking, which aborts the whole browser.
+        if let Ok(request) = Request::builder().uri(url).body(js) {
+          ipc_handler(request);
+        }
 
         Ok(())
       })),

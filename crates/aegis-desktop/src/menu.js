@@ -91,7 +91,7 @@ function panel(type, point) {
     const height =
       type === 'addons'
         ? 441
-        : type === 'languages' || type === 'utility' || type === 'downloads'
+        : ['languages', 'utility', 'downloads', 'passwords'].includes(type)
           ? point.height
           : type === 'search'
             ? Math.min(426, 65 + 50 * items.length)

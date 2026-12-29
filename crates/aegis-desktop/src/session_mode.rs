@@ -10,7 +10,7 @@ use std::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Primary,
-    /// Condivide il profilo (cookie, preferiti) ma non salva le schede aperte.
+    /// Condivide la cartella del profilo ma non salva le schede aperte.
     Window,
     /// Profilo usa e getta, cancellato dopo la chiusura.
     Private,
@@ -78,13 +78,17 @@ pub fn clean_private(root: &Path) {
     }
 }
 
-/// Apre un'altra finestra di Aegis. L'indirizzo è già stato controllato.
-pub fn spawn(mode: Mode, url: Option<&str>) -> io::Result<()> {
+/// Apre un'altra finestra di Aegis. Indirizzo e profilo sono già stati controllati.
+pub fn spawn(mode: Mode, url: Option<&str>, profile: &str) -> io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
-    command.arg(match mode {
-        Mode::Private => "--private",
-        _ => "--window",
-    });
+    match mode {
+        Mode::Primary => {}
+        Mode::Window => drop(command.arg("--window")),
+        Mode::Private => drop(command.arg("--private")),
+    }
+    if profile != crate::profiles::DEFAULT {
+        command.arg(format!("--profile={profile}"));
+    }
     if let Some(url) = url {
         command.arg(url);
     }

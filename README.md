@@ -38,7 +38,7 @@ The Aegis Rust process alone uses about 7 MB. Results vary with the sites you op
 - **Background tabs are suspended after 10 seconds.**
 - **Suspended tabs are unloaded after 5 minutes** and reloaded when reopened. Pinned tabs, tabs playing audio or video, tabs with unsent text, split view, and tabs open while downloads are running are left alone.
 - **The side panel is freed when closed.**
-- **Block lists are stored as compact 64-bit fingerprints.**
+- **Block lists are compiled once into a file that is memory-mapped** and shared between windows, so the rules do not count as private memory.
 
 ## Features
 
@@ -50,8 +50,11 @@ The full list is for Windows. See [Linux and macOS](#linux-and-macos) for what d
 - Bookmarks bar with folders and hover preview
 
 **Privacy**
-- Ad and tracker blocking with a built-in list plus EasyList and EasyPrivacy (GPLv3 or CC BY-SA 3.0). The lists are downloaded on first run and updated weekly. Only domain rules are used.
+- Ad and tracker blocking with a built-in list plus EasyList and EasyPrivacy (GPLv3 or CC BY-SA 3.0). The lists are downloaded on first run and updated weekly. On Windows, Brave's [adblock-rust](https://github.com/brave/adblock-rust) engine (MPL-2.0) applies path and resource-type rules, exceptions and cosmetic filters that hide leftover ad boxes. Scriptlets and procedural filters are not supported.
 - Per-site switch, private windows, and site permission management
+- Encrypted DNS (DNS-over-HTTPS) for web pages with Cloudflare, Quad9, Google or your own server
+- Separate profiles, each with its own cookies, history, bookmarks and extensions
+- Crash reports stay on your PC and are never sent
 
 **Tools**
 - An animated download button with live progress, recent files and a shortcut to the full download history
@@ -60,6 +63,7 @@ The full list is for Windows. See [Linux and macOS](#linux-and-macos) for what d
 - Chrome Web Store extensions (Manifest V3, experimental compatibility)
 - Import bookmarks from Chrome, Edge, Brave, Vivaldi, Opera, Firefox or an HTML file
 - Import tab sessions
+- Built-in password manager: encrypted on this device, asks before saving, fills only when you choose, strong password generator, CSV import and export
 - End-to-end encrypted sync of bookmarks and new-tab shortcuts through your own PHP server (see `server/sync/README.md`)
 
 **Look**
@@ -87,15 +91,16 @@ Automatic installation uses only the official GitHub release for your platform. 
 
 These versions are smaller than the Windows one. They are tested automatically on GitHub's virtual machines, not yet on real hardware.
 
-They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and one-click updates. Ads and trackers are blocked by WebKit using the same lists.
+They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and one-click updates. Ads and trackers are blocked by WebKit using the same lists, limited to domain rules and simple cosmetic filters.
 
 Not available:
 
 - Chrome Web Store extensions
 - On-device translation
 - Blocked-request counter
-- Site permission management, password autofill settings and tab session import
+- Site permission management and tab session import
 - Read aloud on Linux
+- Encrypted DNS setting, separate profiles and crash reports
 
 Other differences:
 

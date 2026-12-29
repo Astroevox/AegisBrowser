@@ -76,6 +76,7 @@ impl App {
 
     pub fn autofill(&mut self, on: bool) {
         self.autofill = on;
+        self.passwords.on = on;
         let side = self.side.iter().map(|(_, view)| view);
         for view in self.views.values().chain(side) {
             let _ = runtime::set_autofill(view, on);

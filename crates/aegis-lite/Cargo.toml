@@ -2,7 +2,7 @@
 name = "aegis-lite"
 description = "AegisBrowser per Linux e macOS, sul motore WebKit di sistema"
 edition = "2024"
-version = "0.19.0"
+version = "0.20.0"
 license.workspace = true
 publish = false
 

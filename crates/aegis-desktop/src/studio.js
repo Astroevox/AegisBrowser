@@ -46,7 +46,7 @@ const studio = (() => {
   function insets() {
     return {
       left: look.vertical ? (look.narrow ? NARROW : RAIL) : 0,
-      top: look.bar ? 32 : 0,
+      top: (look.bar ? 32 : 0) + features.noticeHeight(),
       right: sideApp === null ? 0 : SIDE,
       split,
       cover,
@@ -668,6 +668,7 @@ const studio = (() => {
     sideFailed: closeSide,
     inSplit: (key) => !!split?.includes(key),
     showOverlay,
+    relayout: sendLayout,
     drawBar,
   }
 })()

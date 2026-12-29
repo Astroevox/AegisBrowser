@@ -28,7 +28,8 @@ impl Layout {
         let limit = |v: f64, max: f64| if v.is_finite() { v.clamp(0., max) } else { 0. };
         self.left = limit(self.left, 320.);
         self.right = limit(self.right, 480.);
-        self.top = limit(self.top, 48.);
+        // Barra dei preferiti (32) e avviso (38).
+        self.top = limit(self.top, 80.);
         self
     }
 }

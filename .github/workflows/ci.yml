@@ -16,3 +16,24 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo test -p aegis-desktop --features qa --locked
       - run: cargo build -p aegis-desktop --release --locked
+  interfaccia:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Le prove cercano playwright-core qui e usano il Chrome già installato.
+      - run: npm install --prefix target/ui-qa --no-save --no-audit --no-fund playwright-core@1.66.0
+      # verify.cjs scrive i 600 controlli di base che full.cjs unisce ai suoi.
+      - run: node installer/verify.cjs
+      - run: node installer/full.cjs
+      - run: node installer/update-downloads.cjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: interfaccia
+          path: |
+            target/ui-qa/*.json
+            target/ui-qa/*.png

@@ -55,8 +55,11 @@ pub struct App {
     pub side: Option<(String, WebView)>,
     pub insets: page::Layout,
     pub autofill: bool,
+    pub passwords: crate::passwords::Passwords,
     /// Cartella del profilo.
     pub dir: PathBuf,
+    pub place: crate::features::Place,
+    pub session: Mode,
     pub popups: HashMap<WindowId, popup::Popup>,
     pub views: HashMap<u64, WebView>,
     pub panel: Option<native_panel::Panel>,
@@ -98,14 +101,17 @@ impl App {
         qa: Qa,
         start_url: Option<String>,
         session: Mode,
+        place: crate::features::Place,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let updater = if qa.active {
             update::Updater::default()
         } else {
             update::Updater::new(session == Mode::Primary)?
         };
-        let standard = dir.join("engine-standard");
-        engine::start(&standard);
+        let settings = place.settings();
+        std::fs::create_dir_all(&settings)?;
+        let standard = settings.join("engine-standard");
+        engine::start(&dir, &settings);
         let shared =
             dir.join("PagesWithExtensions").is_dir() && dir.join("addons-active").is_file();
         let style_root = if shared {
@@ -140,7 +146,10 @@ impl App {
             side: None,
             insets: page::Layout::default(),
             autofill: false,
+            passwords: crate::passwords::Passwords::new(&profile, session == Mode::Private),
             dir: profile,
+            place,
+            session,
             popups: HashMap::new(),
             blocker,
             run: std::time::SystemTime::now()
@@ -212,6 +221,8 @@ impl App {
                 }
                 self.layout();
             }
+            // Una password copiata non resta negli appunti dopo la chiusura.
+            Event::LoopDestroyed => self.passwords.close(),
             Event::UserEvent(Msg::Popup(request)) => self.open_popup(target, *request),
             Event::UserEvent(message) => self.message(message, flow),
             _ => {}
@@ -260,6 +271,17 @@ impl App {
                 self.script(&script);
             }
             Msg::Studio(code) => self.script(&code),
+            Msg::Passwords(event) => {
+                let host = crate::passwords::Host {
+                    views: &self.views,
+                    current: self.current,
+                    scale: self.win.scale_factor(),
+                    proxy: &self.proxy,
+                };
+                if let Some(code) = self.passwords.event(event, &host) {
+                    self.script(&code);
+                }
+            }
             Msg::Preferences(data) => {
                 if let Some(transfer) = &mut self.transfer {
                     transfer.read(data, &self.ui);
@@ -344,6 +366,29 @@ impl App {
                     })
                 {
                     self.script(&format!("syncStore({source},{})", serde_json::json!(raw)));
+                }
+            }
+            Msg::Cosmetic(source, names) => {
+                let side = self.side.as_ref().map(|(_, view)| view);
+                let view = if source == crate::studio::SIDE {
+                    side
+                } else {
+                    self.views.get(&source)
+                };
+                // L'indirizzo è quello della vista, mai uno indicato dalla pagina.
+                if let Some(view) = view
+                    && let Ok(url) = view.url()
+                    && let Some(found) = match names {
+                        None => self.blocker.cosmetic(&url),
+                        Some(names) => self.blocker.cosmetic_names(&url, &names),
+                    }
+                {
+                    let _ = view.evaluate_script(&format!(
+                        "window.__aegisHide?.({},{},{})",
+                        serde_json::json!(found.host),
+                        serde_json::json!(found.selectors),
+                        found.generic
+                    ));
                 }
             }
             Msg::RequestContext(source) => {
@@ -592,6 +637,7 @@ fn toolbar(
             }
         })
         .build_as_child(win)?;
+    let _ = runtime::on_process_failed(&ui, |failure| crate::crash::engine(&failure));
     let keys = events.create_proxy();
     // Nella barra le scorciatoie arrivano già a JavaScript.
     let _ = runtime::accelerator_keys(&ui, false, move |key| {

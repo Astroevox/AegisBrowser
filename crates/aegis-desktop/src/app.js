@@ -105,6 +105,7 @@ initReading()
 renderStyles()
 initExtras()
 studio.init()
+features.init()
 send('styles', String(styleMask))
 function engineStatus(active, selected, failed) {
   $('#compactFlag').checked = selected

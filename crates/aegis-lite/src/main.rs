@@ -3,17 +3,18 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[path = "../../aegis-desktop/src/address.rs"]
 mod address;
-// WebKit non chiede richiesta per richiesta: quella parte resta inutilizzata.
-#[allow(dead_code)]
-#[path = "../../aegis-desktop/src/blocker.rs"]
 mod blocker;
 #[path = "../../aegis-desktop/src/bookmarks.rs"]
 mod bookmarks;
 #[path = "../../aegis-desktop/src/layout.rs"]
 mod layout;
+#[path = "../../aegis-desktop/src/lists.rs"]
+mod lists;
 #[allow(dead_code)]
 #[path = "../../aegis-desktop/src/native_panel.rs"]
 mod native_panel;
+#[path = "../../aegis-desktop/src/passwords.rs"]
+mod passwords;
 mod platform;
 mod qa;
 #[path = "../../aegis-desktop/src/reader.rs"]
@@ -68,6 +69,7 @@ pub(crate) enum Msg {
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Script(String),
     Rules(Option<String>),
+    Passwords(passwords::Event),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,7 +82,8 @@ pub(crate) enum Mode {
 impl Mode {
     fn name(self) -> &'static str {
         match self {
-            Self::Primary => "primary",
+            // Vuoto come su Windows: il JavaScript riconosce così la finestra principale.
+            Self::Primary => "",
             Self::Window => "window",
             Self::Private => "private",
         }
@@ -188,6 +191,7 @@ struct App {
     downloads: Rc<RefCell<DownloadQueue>>,
     downloads_hooked: bool,
     updater: update::Updater,
+    passwords: passwords::Passwords,
     run: u64,
 }
 
@@ -201,6 +205,7 @@ impl App {
         let load = self.proxy.clone();
         let popup = self.proxy.clone();
         let keys = self.proxy.clone();
+        let gate = passwords::Gate::default();
         let mut builder = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_bounds(page_rect(&self.win, &self.insets, Slot::Whole))
             .with_incognito(self.mode == Mode::Private)
@@ -214,7 +219,14 @@ impl App {
                         .any(|p| s.starts_with(p))
             })
             .with_initialization_script(include_str!("keys.js"))
+            .with_initialization_script(passwords::page_script())
             .with_ipc_handler(move |request| {
+                if let Some(event) =
+                    passwords::message(id, &gate, request.body(), &request.uri().to_string())
+                {
+                    let _ = keys.send_event(Msg::Passwords(event));
+                    return;
+                }
                 // I siti possono scrivere qui: si accettano solo scorciatoie innocue.
                 let mut parts = request.body().split(':');
                 if let (Some("key"), Some(key), Some(shift)) =
@@ -614,6 +626,18 @@ impl App {
             "bookmarkImport" => self.import_bookmarks(&value),
             "syncSetup" => self.sync_setup(&value),
             "syncNow" => self.sync_now(&value),
+            "autofill" => self.passwords.on = value == "on",
+            "passwords" => {
+                let host = passwords::Host {
+                    views: &self.views,
+                    current: self.current,
+                    scale: self.win.scale_factor(),
+                    proxy: &self.proxy,
+                };
+                if let Some(code) = self.passwords.command(id, &value, &host) {
+                    self.script(&code);
+                }
+            }
             "min" => self.win.set_minimized(true),
             "max" => self.win.set_maximized(!self.win.is_maximized()),
             "quit" => *flow = ControlFlow::Exit,
@@ -705,6 +729,17 @@ impl App {
                 self.script(&script);
             }
             Msg::Script(code) => self.script(&code),
+            Msg::Passwords(event) => {
+                let host = passwords::Host {
+                    views: &self.views,
+                    current: self.current,
+                    scale: self.win.scale_factor(),
+                    proxy: &self.proxy,
+                };
+                if let Some(code) = self.passwords.event(event, &host) {
+                    self.script(&code);
+                }
+            }
             Msg::Rules(rules) => {
                 if self.rules.as_ref() != Some(&rules) {
                     self.rules = Some(rules.clone());
@@ -782,6 +817,7 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         blocker,
         shield: String::new(),
         rules: None,
+        passwords: passwords::Passwords::new(&dir, mode == Mode::Private),
         dir,
         mode,
         sources: Vec::new(),
@@ -848,6 +884,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = app.proxy.send_event(Msg::External(url.to_string()));
                 }
             }
+            // Una password copiata non resta negli appunti dopo la chiusura.
+            Event::LoopDestroyed => app.passwords.close(),
             Event::UserEvent(message) => app.message(message, flow),
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => *flow = ControlFlow::Exit,

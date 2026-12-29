@@ -22,6 +22,7 @@ const labels = {
   permissions: 'Permessi dei siti',
   privacy: 'Privacy',
   importer: 'Importa preferiti',
+  passwords: 'Password',
   settings: 'Impostazioni',
   saved: 'Preferiti',
   recent: 'Cronologia',

@@ -13,11 +13,14 @@ body.lite #blockedTotal,
 body.lite label:has(#importSettings),
 body.lite label:has(#targetLang),
 body.lite label:has(#compactFlag),
-body.lite label:has(#autofillFlag),
 body.lite label:has(#permissionSettings),
 body.lite [data-mode='sessions'],
 body.lite [data-mode='extensions'] {
   display: none !important;
+}
+/* Le prime due voci di Generali sono nascoste: la terza apre il riquadro. */
+body.lite label:has(#targetLang) + label {
+  border-top: 0;
 }
 body.os-linux #speak {
   display: none !important;

@@ -1,5 +1,5 @@
 //! Costruzione delle viste: barra locale e pagine web.
-use crate::{Msg, allowed, blocker::Blocker, engine, popup, runtime, store};
+use crate::{Msg, allowed, blocker::Blocker, crash, engine, passwords, popup, runtime, store};
 use std::time::{Duration, Instant};
 use tao::{event_loop::EventLoopProxy, window::Window};
 use wry::{NewWindowResponse, WebContext, WebView};
@@ -10,7 +10,10 @@ pub use crate::shell_page::shell;
 /// Blocco delle richieste e registro dei download, per schede e popup.
 pub fn protect(view: &WebView, proxy: &EventLoopProxy<Msg>, blocker: &Blocker) {
     let rules = blocker.clone();
-    let _ = runtime::filter_requests(view, move |request, page| rules.blocks(request, page));
+    let _ = runtime::filter_requests(view, move |request, page, kind| {
+        rules.blocks(request, page, kind)
+    });
+    let _ = runtime::on_process_failed(view, |failure| crash::engine(&failure));
     let report = proxy.clone();
     let _ = runtime::on_download(view, move |download| {
         let _ = report.send_event(Msg::Download(download));
@@ -29,7 +32,9 @@ pub fn new_page(
     let q = proxy.clone();
     let menu_proxy = proxy.clone();
     let last_context = std::cell::Cell::new(None::<Instant>);
+    let gate = passwords::Gate::default();
     let last_offer = std::cell::Cell::new(None::<Instant>);
+    let quota = std::cell::Cell::new((Instant::now(), 0u32));
     let fullscreen = proxy.clone();
     let counter = blocker.clone();
     let handlers = proxy.clone();
@@ -38,6 +43,7 @@ pub fn new_page(
         .with_bounds(page_rect(win, &Layout::default(), Slot::Whole))
         .with_navigation_handler(|s| allowed(&s))
         .with_initialization_script(include_str!("page_context.js"))
+        .with_initialization_script(passwords::page_script())
         .with_ipc_handler(move |req| {
             if let Some(token) = req
                 .body()
@@ -45,6 +51,25 @@ pub fn new_page(
                 .and_then(|s| s.parse::<u64>().ok())
             {
                 let _ = menu_proxy.send_event(Msg::ClosePopup(id, token));
+                return;
+            }
+            if let Some(names) = req.body().strip_prefix("cosmetic") {
+                // Al massimo 40 richieste al secondo: il resto si ignora.
+                let (start, count) = quota.get();
+                let (start, count) = if start.elapsed() > Duration::from_secs(1) {
+                    (Instant::now(), 0)
+                } else {
+                    (start, count)
+                };
+                quota.set((start, count + 1));
+                if count < 40 {
+                    let names = names.strip_prefix(':').map(str::to_owned);
+                    let _ = menu_proxy.send_event(Msg::Cosmetic(id, names));
+                }
+                return;
+            }
+            if let Some(event) = passwords::message(id, &gate, req.body(), &req.uri().to_string()) {
+                let _ = menu_proxy.send_event(Msg::Passwords(event));
                 return;
             }
             if req.body() == "storeOffer" {

@@ -28,6 +28,7 @@
 <button id="readPage" type="button" aria-haspopup="dialog" aria-label="Lettura DSA" title="Lettura DSA" hidden>Aa</button>
 <button id="translate" type="button" aria-haspopup="dialog" title="Traduci pagina" data-icon="translate" hidden><span></span></button>
 <button id="speak" type="button" title="Leggi ad alta voce" data-icon="speaker" hidden></button>
+<button id="passwordKey" type="button" aria-haspopup="menu" title="Password" data-icon="key" hidden></button>
 <button id="star" type="button" title="Aggiungi ai preferiti" data-icon="star"></button>
 </form>
 <button id="shield" title="Blocco tracciatori" aria-haspopup="menu" data-icon="shield" hidden><b id="shieldCount" hidden></b></button>
@@ -36,8 +37,10 @@
 <button id="sideToggle" title="Pannello laterale" data-icon="panel"></button>
 <button id="bookmarks" title="Preferiti" data-icon="book"></button>
 <button id="downloadButton" type="button" title="Download" data-icon="download" aria-haspopup="dialog" aria-expanded="false"><span aria-hidden="true"></span></button>
+<button id="profileChip" class="soloWindows" type="button" aria-haspopup="menu" hidden></button>
 <button id="more" title="Menu di Aegis" aria-haspopup="menu" data-icon="more"></button>
 </nav>
+<div id="notice" role="status" hidden><span id="noticeText"></span><span id="noticeActions"></span><button id="noticeClose" type="button" title="Chiudi avviso" data-icon="close"></button></div>
 <div id="bookmarkBar" hidden></div>
 <div id="side" role="complementary" aria-label="Pannello laterale" hidden>
 <div class="sideHead"><div id="sideApps"></div><button id="sideClose" type="button" title="Chiudi pannello" data-icon="close"></button></div>
@@ -67,6 +70,7 @@
 <button data-mode="recent" data-icon="history">Cronologia</button>
 <button data-mode="sessions" data-icon="windows">Sessioni</button>
 <button data-mode="extensions" data-icon="extensions">Estensioni</button>
+<button data-mode="passwords" data-icon="key">Password</button>
 <button data-mode="privacy" data-icon="shield">Privacy</button>
 <button data-mode="settings" data-icon="settings">Impostazioni</button>
 </aside>
@@ -94,7 +98,7 @@
 <p><button type="button" class="outline" id="privacyPermissions">Permessi dei siti</button></p>
 </section>
 <section id="importer" aria-label="Importa preferiti" hidden>
-<p>Vengono letti solo i preferiti. Le password si importano in Bitwarden da un file CSV.</p>
+<p>Vengono letti solo i preferiti. Le password si importano da un file CSV nella pagina Password.</p>
 <div id="importList"></div>
 <p><button type="button" class="outline" id="importFile">Da file HTML esportato…</button> <span id="importStatus" role="status"></span></p>
 </section>
@@ -174,6 +178,23 @@
   <p id="styleWarning" hidden role="alert">Estensioni non disponibili. Verifica l’installazione di Aegis e WebView2.</p>
 </section>
 <section id="downloads" aria-label="Download" hidden><div id="downloadList"></div></section>
+<section id="passwords" aria-label="Password" hidden>
+<div class="passwordTools">
+<label class="filter"><span data-icon="search"></span><input id="passwordFilter" aria-label="Cerca per sito o nome utente" placeholder="Cerca per sito o nome utente" autocomplete="off" spellcheck="false"></label>
+<button type="button" class="primary" id="passwordAdd">Aggiungi</button>
+</div>
+<p id="passwordStatus" role="status"></p>
+<div class="group" id="passwordList"></div>
+<div id="passwordNever" hidden>
+<h3>Siti esclusi</h3>
+<div class="group" id="neverList"></div>
+</div>
+<h3>File CSV</h3>
+<div class="group passwordFiles">
+<label><span>Importa<small>File esportati da Chrome, Edge, Firefox, Safari o Bitwarden.</small></span><button type="button" class="outline" id="passwordImport">Scegli file</button></label>
+<label><span>Esporta<small>Il file contiene le password in chiaro: chi lo apre le legge tutte.</small></span><button type="button" class="outline" id="passwordExport">Esporta</button></label>
+</div>
+</section>
 <section id="permissions" aria-label="Permessi dei siti" hidden><div id="permissionList"></div></section>
 <p id="recoveryHint" hidden>Qui trovi le ultime 20 schede chiuse in questa sessione. Con Ctrl+Maiusc+T riapri la più recente.</p>
 <section id="readerSettings" aria-label="Preferenze di lettura" hidden>
@@ -229,8 +250,16 @@
 <label>Sfondo personale della nuova scheda<span><input type="file" id="wallPick" accept="image/*"> <button type="button" class="outline" id="wallClear" hidden>Togli</button></span></label>
 <h3>Preferiti e password</h3>
 <label>Preferiti da altri browser<button type="button" class="outline" id="importSettingsBookmarks">Importa</button></label>
-<label><span>Salva e compila le password<small>Usa il gestore integrato di WebView2, che chiede prima di salvare. Per importare da un CSV usa Bitwarden, nella pagina Estensioni.</small></span><input type="checkbox" id="autofillFlag"></label>
+<label><span>Salva e compila le password<small>Aegis chiede prima di salvare e compila solo quando scegli tu. L’archivio è cifrato su questo PC.</small></span><input type="checkbox" id="autofillFlag"></label>
+<label>Password salvate<button type="button" class="outline" id="passwordSettings">Gestisci</button></label>
+<h3 class="soloWindows">Profili</h3>
+<div id="profileBox" class="group soloWindows">
+<div id="profileList"></div>
+<label><span>Aggiungi un profilo<small>Cookie, accessi, cronologia, preferiti, password ed estensioni restano separati.</small></span><button type="button" class="outline" id="profileNew">Nuovo profilo</button></label>
+</div>
+<p id="profileError" class="soloWindows" role="alert"></p>
 <h3>Sincronizzazione</h3>
+<p class="soloWindows">Vale solo per questo profilo. Con la stessa frase su due profili i preferiti si uniscono.</p>
 <div class="syncFields">
 <label><span>Indirizzo del tuo server<small>La prima volta aggiungi in fondo # e la chiave di registrazione.</small></span><input type="url" id="syncUrl" placeholder="https://esempio.it/sync/index.php#chiave" spellcheck="false"></label>
 <label><span>Frase segreta<small>Uguale su tutti i PC, almeno 10 caratteri. Non viene salvata né inviata: se la perdi i dati sul server restano illeggibili.</small></span><input type="password" id="syncPhrase" autocomplete="off"></label>
@@ -239,11 +268,14 @@
 <h3>Privacy</h3>
 <label><span>Liste estese EasyList ed EasyPrivacy<small>Scaricate da easylist.to e aggiornate ogni settimana.</small></span><input type="checkbox" id="listsFlag" checked></label>
 <label><span>Blocca pubblicità e tracciatori<small>Ferma le richieste ai domini pubblicitari più diffusi. Dal menu puoi escludere un sito.</small></span><input type="checkbox" id="shieldFlag" checked></label>
+<label class="soloWindows"><span>DNS cifrato (DoH)<small id="dnsHelp" aria-live="polite"></small></span><select id="dnsMode" aria-describedby="dnsHelp"><option value="off">Spento</option><option value="auto" selected>Automatico</option><option value="cloudflare">Cloudflare</option><option value="quad9">Quad9</option><option value="google">Google</option><option value="custom">Personalizzato</option></select></label>
 <label>Permessi dei siti<button type="button" class="outline" id="permissionSettings">Gestisci</button></label>
 <label>Download<button type="button" class="outline" id="downloadSettings">Apri elenco</button></label>
 <label>Aggiornamenti di Aegis<button type="button" class="outline" id="updateCheck">Controlla ora</button></label>
+<label class="soloWindows"><span>Rapporti di arresto anomalo<small id="crashCount">Restano su questo PC, al massimo 10.</small></span><button type="button" class="outline" id="crashOpen">Apri cartella</button></label>
 <label>Suggerisci preferiti, schede e cronologia locale<input type="checkbox" id="suggestFlag"></label>
 <label><span>Salva la cronologia su questo PC<small>Conserva le ultime 500 pagine. Disattiva per cancellare la copia salvata e interrompere la raccolta.</small></span><input type="checkbox" id="historyFlag"></label>
+<div class="soloWindows" id="dnsCustom" hidden><span>Server DoH<small>Indirizzo https del fornitore.</small></span><span><input type="url" id="dnsUrl" aria-label="Indirizzo del server DoH" maxlength="300" placeholder="https://dns.esempio.it/dns-query" spellcheck="false" autocomplete="off"><button type="button" class="outline" id="dnsSave">Salva</button></span></div>
 <p>Questa opzione non cancella i cookie o i dati dei siti.</p>
 </div>
 </div>
@@ -270,6 +302,30 @@
 <footer><button type="button" class="outline" id="groupCancel">Annulla</button><button class="primary">Salva</button></footer>
 </form>
 </dialog>
+<dialog id="passwordDialog" aria-labelledby="passwordTitle">
+<form id="passwordForm" autocomplete="off">
+<h2 id="passwordTitle"></h2>
+<label>Sito<input id="passwordSite" maxlength="300" required placeholder="example.org" spellcheck="false"></label>
+<label>Nome utente<input id="passwordUser" maxlength="512" autocomplete="off" spellcheck="false"></label>
+<label>Password<input type="password" id="passwordValue" maxlength="1024" autocomplete="off" spellcheck="false"></label>
+<div class="passwordMaker">
+<label>Lunghezza <output id="passwordLengthText">20</output><input type="range" id="passwordLength" min="8" max="64" value="20"></label>
+<label class="passwordSymbols"><input type="checkbox" id="passwordSymbols" checked> Simboli</label>
+<button type="button" class="outline" id="passwordMake">Genera</button>
+</div>
+<p id="passwordError" role="alert"></p>
+<footer><button type="button" class="outline" id="passwordCancel">Annulla</button><button class="primary">Salva</button></footer>
+</form>
+</dialog>
+<dialog id="profileDialog" aria-labelledby="profileTitle">
+<form id="profileForm" autocomplete="off">
+<h2 id="profileTitle"></h2>
+<label>Nome<input id="profileName" maxlength="32" required placeholder="Lavoro"></label>
+<label>Colore<input type="color" id="profileColor"></label>
+<p id="profileProblem" role="alert"></p>
+<footer><button type="button" class="outline" id="profileCancel">Annulla</button><button class="primary">Salva</button></footer>
+</form>
+</dialog>
 <dialog id="editor" aria-labelledby="editTitle">
 <form id="editForm" autocomplete="off">
 <h2 id="editTitle"></h2>
@@ -294,7 +350,9 @@ __TOOLS__
 __ACTIONS__
 __ADDONS__
 __EXTRAS__
+__FEATURES__
 __STUDIO__
+__PASSWORDS__
 __READER_STYLE__
 __READER__
 __APP__

@@ -6,8 +6,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_ME
 use windows::core::{BOOL, Error, HSTRING, Interface, PWSTR, Result};
 use wry::{WebView, WebViewExtWindows};
 
+mod clipboard;
+mod filters;
+mod process;
 mod protect;
 mod web;
+pub use clipboard::*;
+pub use filters::*;
+pub use process::*;
 pub use protect::*;
 pub use web::*;
 

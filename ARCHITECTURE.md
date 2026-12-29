@@ -1,4 +1,4 @@
-# AegisBrowser 0.18.0
+# AegisBrowser
 
 `main.rs` avvia il programma, `app.rs` tiene stato ed eventi, `commands.rs` i comandi tipizzati della barra, `page.rs` le viste. `popup.rs`, `blocker.rs`, `update.rs` e `session_mode.rs` contengono le funzioni omonime. La diagnostica (`qa.rs`) è compilata solo con la feature `qa`. Ogni finestra aggiuntiva è un processo separato sullo stesso profilo WebView2.
 
@@ -16,9 +16,17 @@ Risparmio memoria usa TrySuspend e Resume per le pagine inattive, dopo aver cont
 
 La WebView della barra copre tutta la finestra; le pagine stanno sopra, rientrate dei margini che `studio.js` comunica con `layoutChange` (colonna delle schede, barra dei preferiti, pannello laterale). Lo schermo diviso mostra due viste. Il pannello laterale è una vista con numero riservato (`studio::SIDE`), mai una scheda. Quando la barra apre un dialogo, `cover` nasconde le pagine. `studio.rs` contiene i comandi di queste funzioni, `bookmarks.rs` l'importazione, `speak.js` la lettura vocale, `sync.rs` la cifratura e lo scambio con `server/sync/index.php`.
 
+## Profili, DNS cifrato e rapporti di arresto (Windows)
+
+`profiles.rs` gestisce i profili separati. Il predefinito resta in `%LOCALAPPDATA%/AegisBrowser`, gli altri stanno in `Profiles/<id>` con la stessa struttura: cookie, preferiti, estensioni, password e sincronizzazione sono quindi distinti. `--profile=<id>` accetta solo `[a-z0-9-]`, un valore dubbio ferma l'avvio. L'eliminazione rinomina la cartella prima di cancellarla, cosa che riesce solo a profilo chiuso. `Updates/windows.lock` è comune: il setup aspetta le finestre di tutti i profili.
+
+`engine.rs` fa fissare le opzioni del motore alla prima finestra di un profilo (`engine.lock`, `engine-active`); le altre le copiano, perché WebView2 rifiuta viste con opzioni diverse. `doh.rs` imposta il DNS cifrato. WebView2 ignora gli argomenti `--dns-over-https-*`, quindi si scrive la voce `dns_over_https` in `EBWebView/Local State`, solo a motore spento (`lockfile`). Con un server scelto non c'è ritorno al DNS in chiaro. Riguarda le pagine: aggiornamenti, liste e sincronizzazione usano il DNS di sistema.
+
+`crash.rs` scrive in `crash/` un file per ogni panic e, al massimo tre volte per sessione, per i processi del motore caduti (ProcessFailed). Ne restano dieci, non vengono inviati e al riavvio compare un avviso. `node installer/features-e2e.cjs dns|crash|profiles` prova le tre funzioni con dati temporanei.
+
 ## Applicazione distribuita su Windows
 
-Il pacchetto creato da setup.iss installa il binario aegis-desktop con il nome aegis-browser.exe. Il workspace contiene anche una seconda applicazione sperimentale. I due programmi hanno dipendenze, renderer e regole di rete distinti.
+Il pacchetto creato da setup.iss installa il binario aegis-desktop con il nome aegis-browser.exe.
 
 | Componente | Responsabilità | Verifica |
 | --- | --- | --- |
@@ -63,6 +71,20 @@ aegis-extension-host contiene le chiamate COM WebView2. I callback ritornano al 
 
 bitwarden.rs limita il download a una release indicata in codice. Il digest riguarda l’intero ZIP. Il confronto con i file estratti avviene anche dopo la conferma. Non sono previste API di Aegis per leggere o conservare i dati della cassaforte.
 
+### Password
+
+`passwords.rs` è comune a tutti i sistemi. Contiene archivio, controlli e comandi; `app.rs` e il programma lite gli passano solo viste, scheda corrente e canale degli eventi.
+
+- **Archivio.** `passwords.vault`, nella cartella del profilo: AES-256-GCM con una chiave casuale propria, conservata nello stesso file dopo `runtime::protect` (DPAPI su Windows, `device.key` altrove). La chiave protetta è autenticata insieme al contenuto. Ogni modifica rilegge il file tenendo `passwords.lock`, perché ogni finestra è un processo, e lo sostituisce in modo atomico. Un file illeggibile non viene mai sovrascritto: l'utente può metterlo da parte. Chi esegue programmi con lo stesso account può comunque decifrarlo.
+- **Pagine.** `passwords_page.js` gira solo nel documento principale e segnala modulo, posizione del campo e invio. `message` controlla codice casuale del processo, lunghezza, frequenza e tipo; il sito è l'origine esatta che il motore allega al messaggio. Su WebKit le cornici di altri siti usano lo stesso canale e risultano del documento principale: per questo il codice non deve uscire dallo script. Lo script prende il canale nativo prima che parta la pagina, perché `window.ipc` cerca `window.chrome` o `window.webkit` a ogni invio, e gira in modalità strict. Le cornici interne e i popup non sono coperti.
+- **Salvataggio.** Dopo l'invio Rust controlla per circa 18 secondi se c'è ancora un campo password. Chiede solo quando è sparito, così un accesso fallito non propone nulla. La password resta in Rust: la barra riceve sito e nome utente.
+- **Compilazione.** Il suggerimento è un pannello nativo sopra la pagina, che il sito non può leggere né cliccare. Dopo la scelta Rust confronta l'origine attuale della scheda con quella salvata, e lo script la ricontrolla prima di toccare i campi. Un documento isolato con `sandbox` ha l'indirizzo del sito ma non la sua origine: riceve un `__aegisLogin` che non fa nulla, così non può definirne uno falso. Se non c'è niente da compilare il pulsante nella barra sparisce, perché era rimasto dalla pagina precedente.
+- **Barra.** `passwords.js` riceve una password in chiaro soltanto per «Mostra» e per il generatore, e non la salva. La copia la fa Rust: su Windows resta fuori dalla cronologia degli appunti. Dopo 30 secondi, o alla chiusura, gli appunti si svuotano se contengono ancora quel testo.
+- **Finestre private.** Lo script non viene inserito e l'archivio non viene aperto.
+- **Sincronizzazione.** Le password ne restano fuori: la barra salva in `localStorage` l'ultima copia ricevuta e le versioni già distribuite vi scriverebbero in chiaro anche una raccolta di password.
+
+WebView2 non salva più password proprie; quelle che aveva già salvato restano nel suo profilo e continua a proporle. La prova sull'eseguibile è `installer/passwords-e2e.cjs`.
+
 ### Ciclo di vita di una scheda
 
 1. La barra crea un identificatore progressivo. Una nuova scheda locale o una scheda sospesa non richiede una WebView del sito.
@@ -70,56 +92,3 @@ bitwarden.rs limita il download a una release indicata in codice. Il digest rigu
 3. I messaggi di pagina riportano l'identificatore di origine. Gli eventi di una vista già rimossa vengono scartati. La barra aggiorna la cronologia di sessione alla fine del caricamento se abilitata. Il browser sottostante può conservare altri dati nel profilo.
 4. La chiusura invalida il menu aperto e rimuove la vista. Quando la cronologia è attiva, Aegis conserva in memoria fino a 20 record con indirizzo, titolo, posizione, ora, stato fissato e zoom. La riapertura assegna nuovi identificatori. Il recupero collettivo attiva solo la prima scheda.
 5. Il ripristino all'avvio è un'opzione separata. In localStorage vengono salvati gli indirizzi delle schede web aperte con titolo, stato fissato, zoom e indice attivo. I campi di ricerca delle nuove schede e l'elenco delle schede chiuse restano in memoria.
-
-### Altri componenti del workspace
-
-Il lettore aegis-browser usa egui, scraper e un client HTTPS proprio. Contiene anche prototipi per partizioni, archivi cifrati, lettura di manifest e dati di estensioni. Questi moduli non sono collegati alla navigazione desktop. La lettura di un manifest non implica la possibilità di eseguire un'estensione.
-
-aegis-common e aegis-ipc definiscono i tipi del protocollo binario sperimentale. La codifica e decodifica usano il formato v1 a interi di dimensione fissa con limite di 1 MiB. Questo limite riguarda il protocollo bincode. La barra WebView2 usa un canale JSON separato che accetta i comandi locali della pagina dell'interfaccia.
-
-## Proposta iniziale per un motore indipendente
-
-Le sezioni seguenti conservano il progetto iniziale e il suo modello di minaccia per un futuro motore autonomo. La tabella indica gli obiettivi di quel progetto e il suo stato alla fase 1. Per l'applicazione Windows attuale valgono i componenti e i limiti descritti sopra.
-
-### Phase 1 status and scope
-
-This document defines the initial security boundary and the contracts implemented in `aegis-common` and `aegis-ipc`. It is not a claim that the browser, renderer, sandbox, or Chrome extension compatibility target is complete. Those components do not exist yet. “100% Chrome extension compatibility” is not a supportable engineering guarantee; it requires a defined Chrome version/API set and extensive compatibility testing. AegisBrowser will report compatibility by tested API and behavior.
-
-## Security goals
-
-* Keep renderer and extension processes untrusted; validate every IPC message and authorization at the privileged receiver.
-* Separate browser control, network access, site renderers, GPU work, and extension execution into distinct processes as later phases implement them.
-* Minimize ambient authority: renderer/extension messages carry requests, not authority to access files, sockets, or other sites.
-* Fail closed when a required OS sandbox cannot be established. This is a future process-launcher requirement, not yet enforced by this phase.
-* Keep secrets out of logs and minimize their lifetime in memory. Rust ownership alone does not guarantee erasure; the vault phase must address this explicitly.
-
-## Assets and trust boundaries
-
-Assets include profile credentials/cookies, browsing history, extension state, page contents, network identity, and browser integrity. Trust boundaries are: untrusted web content to renderer; renderer/extension to browser IPC; browser to network process; processes to OS/kernel; and browser to GPU driver. Web content, installed extensions, remote servers, malformed IPC, and GPU input are hostile. The OS kernel and compiled browser binary are trusted assumptions; compromise of either is outside this design's protection.
-
-## Intended process model
-
-The privileged browser process owns UI, profile policy, and authorization. A network process owns DNS and outbound requests. Renderer processes are assigned by site and have no direct network or persistent storage authority. GPU and extension-host processes are separately sandboxed. IPC is typed, versioned, bounded, and authenticated by process/channel setup; serialization does not itself authenticate a sender. Site-key derivation, channel authentication, OS sandboxes, crash recovery, and resource quotas remain unimplemented until later phases.
-
-## Threats and mitigations
-
-| Threat | Planned mitigation | Current status |
-| --- | --- | --- |
-| Crafted renderer IPC | Typed enums, bounded decoding, validation, receiver-side authorization | Message contracts started; transport policy pending |
-| Cross-site data access | Per-site renderer and partition keys | Data types only; enforcement pending |
-| SSRF/private-network access | Network-process destination policy after DNS resolution and redirect checks | Pending Phase 2 |
-| DNS/network leakage | DoH-only resolver and network broker | Pending Phase 2 |
-| Malicious extension | Isolated host, explicit permissions, narrow APIs | Pending Phases 5–6 |
-| Archive traversal/bombs | Canonical path checks, size/count/ratio limits | Pending Phase 5 |
-| Sandbox escape | OS-specific least privilege, fail-closed launch | Pending Phase 3 |
-| Malicious GPU input/driver | GPU process isolation and validation | Pending Phases 3–4 |
-| Profile theft | Encrypted vault and key derivation | Pending Phase 7 |
-| Fingerprinting | Consistent privacy policy and API mediation | Pending Phase 4 |
-
-## IPC contract rules
-
-Messages use explicit protocol versions and request IDs. Payload strings and vectors have bounded sizes at deserialization boundaries. Receivers must reject unsupported versions, unknown capabilities, stale document IDs, unauthorized origins, and requests exceeding per-process quotas. Never deserialize untrusted data with unbounded allocation. Never infer authorization from a message's claimed process/site identity; bind identity to the OS-created channel. Replies must not expose filesystem paths, secrets, or privileged error details.
-
-## Phase 1 acceptance
-
-This phase provides workspace metadata, shared validated identifiers and error types, and typed IPC message envelopes. It does not launch processes or provide a secure transport. `cargo check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` are the local checks.

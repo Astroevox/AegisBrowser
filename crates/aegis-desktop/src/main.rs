@@ -8,16 +8,23 @@ mod bitwarden;
 mod blocker;
 mod bookmarks;
 mod commands;
+mod crash;
 mod crx;
+mod doh;
 mod engine;
 mod extensions;
+mod features;
+mod files;
 mod imports;
 mod instance;
 mod layout;
+mod lists;
 mod native_panel;
 mod package;
 mod page;
+mod passwords;
 mod popup;
+mod profiles;
 #[cfg_attr(not(feature = "qa"), path = "qa_off.rs")]
 mod qa;
 mod reader;
@@ -58,6 +65,8 @@ pub(crate) enum Msg {
     OpenTab(u64, String),
     RequestContext(u64),
     StoreChanged(u64),
+    /// Filtri estetici: la scheda li chiede, con le classi e gli id che contiene.
+    Cosmetic(u64, Option<String>),
     StoreOffer(u64, String),
     ClosePopup(u64, u64),
     ContextPoint(u64, u16, u16),
@@ -70,6 +79,7 @@ pub(crate) enum Msg {
     PopupClose(tao::window::WindowId),
     Download(runtime::Download),
     Permissions(Option<Vec<runtime::Permission>>),
+    Passwords(passwords::Event),
     Update(update::Event),
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Studio(String),
@@ -97,7 +107,7 @@ fn main() {
 fn window(
     events: &EventLoop<Msg>,
     visible: bool,
-    mode: Mode,
+    title: &str,
 ) -> Result<Window, tao::error::OsError> {
     use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
     let icon = tao::window::Icon::from_resource(1, None).ok();
@@ -106,32 +116,36 @@ fn window(
         .with_taskbar_icon(icon)
         .with_visible(visible)
         .with_decorations(false)
-        .with_title(if mode == Mode::Private {
-            "AegisBrowser — Privata"
-        } else {
-            "AegisBrowser"
-        })
+        .with_title(title)
         .with_inner_size(LogicalSize::new(1240., 820.))
         .with_min_inner_size(LogicalSize::new(640., 460.))
         .build(events)
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mode = Mode::from_args(&args);
+    let root = std::path::PathBuf::from(std::env::var("LOCALAPPDATA")?).join("AegisBrowser");
+    let id = profiles::from_args(&args)?;
+    if !args.iter().any(|a| a.starts_with("--check-")) {
+        crash::install(&root, &id, mode == Mode::Private);
+    }
     let events = EventLoopBuilder::<Msg>::with_user_event().build();
     let qa = qa::Qa::new();
     if wry::webview_version().is_err() {
         return Err("Manca Microsoft Edge WebView2 Runtime. Installalo da https://developer.microsoft.com/microsoft-edge/webview2/ e riapri AegisBrowser.".into());
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mode = Mode::from_args(&args);
+    if !qa.active && profiles::find(&root, &id).is_none() {
+        return Err(format!("Il profilo «{id}» non esiste più.").into());
+    }
     let start_url = args
         .iter()
         .find(|a| !a.starts_with("--"))
         .and_then(|a| external(a));
-    let root = std::path::PathBuf::from(std::env::var("LOCALAPPDATA")?).join("AegisBrowser");
-    std::fs::create_dir_all(&root)?;
+    let base = profiles::base(&root, &id);
+    std::fs::create_dir_all(&base)?;
     if !qa.active && mode == Mode::Primary {
-        let claimed = instance::claim(&root, start_url.as_deref())
+        let claimed = instance::claim(&base, start_url.as_deref())
             .map_err(|e| format!("AegisBrowser è già aperto ma non risponde. {e}"))?;
         let Some(primary) = claimed else {
             return Ok(());
@@ -140,9 +154,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         primary.listen(move |url| {
             let _ = proxy.send_event(Msg::External(url));
         });
-        session_mode::clean_private(&root);
+        let data = root.clone();
+        std::thread::spawn(move || {
+            session_mode::clean_private(&data);
+            profiles::sweep(&data);
+        });
     }
-    let win = window(&events, !qa.active, mode)?;
     // Il file di blocco della finestra privata resta aperto fino alla chiusura.
     let mut private_lock = None;
     let dir = match (qa.profile_dir(), mode) {
@@ -152,10 +169,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             private_lock = Some(lock);
             dir
         }
-        (None, _) => root.join("WebProfile"),
+        (None, _) => base.join("WebProfile"),
     };
+    let place = features::Place {
+        root: if qa.active { dir.clone() } else { root },
+        id,
+    };
+    let win = window(&events, !qa.active, &features::title(&place, mode))?;
     qa.prepare(&dir)?;
-    let mut app = App::new(&events, win, dir, qa, start_url, mode)?;
+    let mut app = App::new(&events, win, dir, qa, start_url, mode, place)?;
     let deadline: Option<std::time::Instant> = app
         .qa
         .timeout(app.manager.probe_requested())

@@ -56,11 +56,15 @@ fn panel_html(model: &mut Value, check: bool) -> Option<String> {
             concat!(
                 include_str!("browser.css"),
                 include_str!("panel.css"),
-                include_str!("studio.css")
+                include_str!("studio.css"),
+                include_str!("passwords.css")
             ),
         )
         .replace("__ICONS__", include_str!("icons.js"))
-        .replace("__PANEL__", include_str!("panel.js"))
+        .replace(
+            "__PANEL__",
+            concat!(include_str!("panel.js"), include_str!("passwords_panel.js")),
+        )
         .replace("__CHECK__", if check { "true" } else { "false" })
         .replace("__DATA__", &json);
     // WebView2 loads this as a UTF-16 document with NavigateToString.
@@ -86,7 +90,7 @@ pub fn open(
     let memo = model["type"] == "utility" && model["extra"]["memo"].is_string();
     let page = model["type"] == "page";
     // L'anteprima non prende il focus e può stare ovunque sotto la barra delle schede.
-    let preview = model["type"] == "preview" || (downloads && model["passive"] == true);
+    let preview = model["type"] == "preview" || model["passive"] == true;
     let requested = model["top"].as_f64()?;
     let top = if page { 88. } else { requested.clamp(38., 88.) };
     let height = model["height"]

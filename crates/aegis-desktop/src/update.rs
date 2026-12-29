@@ -1,7 +1,9 @@
 //! Solo la release ufficiale può fornire un eseguibile. Gli indirizzi personalizzati
 //! in AEGIS_UPDATE_URL e update-url.txt restano fonti di avvisi e link manuali.
 use crate::Msg;
-use reqwest::{blocking::Client, redirect::Policy};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use reqwest::{StatusCode, blocking::Client, redirect::Policy};
+use ring::signature::{ED25519, UnparsedPublicKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -21,9 +23,85 @@ const ASSET: &str = "AegisBrowser-linux-amd64.deb";
 #[cfg(target_os = "macos")]
 const ASSET: &str = "AegisBrowser-macos.dmg";
 const MAX_SIZE: u64 = 256 * 1024 * 1024;
+/// Chiave pubblica Ed25519 delle release. La privata sta fuori dal repository e da
+/// GitHub: chi controlla l'account non può firmare. Si usa con installer/sign.cjs.
+const UPDATE_KEY: &str = "5rJ4aqIbuN9r355XP9qy1AKigTncWZchigQHtvO08Vo=";
+/// Una firma è una riga base64 di 88 caratteri.
+const MAX_SIGNATURE: u64 = 128;
 const NETWORK: &str = "Download non riuscito. Controlla la connessione e riprova.";
 const INVALID: &str = "Il pacchetto non corrisponde alla release. Installazione annullata.";
+const UNSIGNED: &str = "Questa release non è firmata. Installazione annullata.";
+const FORGED: &str = "La firma dell’aggiornamento non è valida. Installazione annullata.";
 const STORAGE: &str = "Impossibile salvare il pacchetto. Controlla lo spazio disponibile.";
+
+/// Nome e versione impediscono di riusare la firma di un altro pacchetto o di una
+/// release precedente. Il formato deve coincidere con installer/sign.cjs.
+fn signed_message(name: &str, version: &str, sha256: &str) -> String {
+    let version = version.trim_start_matches('v');
+    format!("aegis-update-v1\n{name}\n{version}\n{sha256}\n")
+}
+
+fn read_signature(status: StatusCode, body: impl Read) -> Result<String, &'static str> {
+    match status {
+        StatusCode::OK => {}
+        StatusCode::NOT_FOUND => return Err(UNSIGNED),
+        _ => return Err(NETWORK),
+    }
+    let mut raw = Vec::new();
+    body.take(MAX_SIGNATURE + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| NETWORK)?;
+    if raw.len() as u64 > MAX_SIGNATURE {
+        return Err(FORGED);
+    }
+    String::from_utf8(raw).map_err(|_| FORGED)
+}
+
+fn verify_signature(
+    key: &str,
+    name: &str,
+    version: &str,
+    sha256: &str,
+    signature: &str,
+) -> Result<(), &'static str> {
+    let key = STANDARD.decode(key).map_err(|_| FORGED)?;
+    let signature = STANDARD.decode(signature.trim()).map_err(|_| FORGED)?;
+    UnparsedPublicKey::new(&ED25519, key)
+        .verify(signed_message(name, version, sha256).as_bytes(), &signature)
+        .map_err(|_| FORGED)
+}
+
+/// Segue solo i reindirizzamenti verso gli host dei file di GitHub.
+fn asset_client() -> Result<Client, &'static str> {
+    Client::builder()
+        .user_agent("AegisBrowser")
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(300))
+        .redirect(Policy::custom(|attempt| {
+            let url = attempt.url();
+            if attempt.previous().len() < 5
+                && url.scheme() == "https"
+                && url.port().is_none()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && matches!(
+                    url.host_str(),
+                    Some(
+                        "release-assets.githubusercontent.com"
+                            | "objects.githubusercontent.com"
+                            | "github-releases.githubusercontent.com"
+                    )
+                )
+            {
+                attempt.follow()
+            } else {
+                attempt.error("Reindirizzamento non autorizzato")
+            }
+        }))
+        .build()
+        .map_err(|_| NETWORK)
+}
 
 #[derive(Clone)]
 pub(crate) struct Package {
@@ -67,41 +145,32 @@ impl Package {
         Ok(())
     }
 
+    /// La firma copre lo SHA-256 atteso, che `copy_verified` confronta poi con i
+    /// byte ricevuti: senza una firma valida il pacchetto non viene nemmeno scaricato.
     fn download(
         &self,
         file: &mut std::fs::File,
         progress: impl FnMut(u8),
     ) -> Result<(), &'static str> {
-        let client = Client::builder()
-            .user_agent("AegisBrowser")
-            .https_only(true)
-            .connect_timeout(Duration::from_secs(12))
-            .timeout(Duration::from_secs(300))
-            .redirect(Policy::custom(|attempt| {
-                let url = attempt.url();
-                if attempt.previous().len() < 5
-                    && url.scheme() == "https"
-                    && url.port().is_none()
-                    && url.username().is_empty()
-                    && url.password().is_none()
-                    && matches!(
-                        url.host_str(),
-                        Some(
-                            "release-assets.githubusercontent.com"
-                                | "objects.githubusercontent.com"
-                                | "github-releases.githubusercontent.com"
-                        )
-                    )
-                {
-                    attempt.follow()
-                } else {
-                    attempt.error("Reindirizzamento non autorizzato")
-                }
-            }))
-            .build()
+        let client = asset_client()?;
+        let response = client
+            .get(format!("{}.sig", self.url))
+            .timeout(Duration::from_secs(20))
+            .send()
             .map_err(|_| NETWORK)?;
+        let signature = read_signature(response.status(), response)?;
+        verify_signature(UPDATE_KEY, ASSET, &self.version, &self.sha256, &signature)?;
+        self.fetch_verified(&client, file, progress)
+    }
+
+    fn fetch_verified(
+        &self,
+        client: &Client,
+        file: &mut std::fs::File,
+        progress: impl FnMut(u8),
+    ) -> Result<(), &'static str> {
         let response = client.get(&self.url).send().map_err(|_| NETWORK)?;
-        if response.status() != reqwest::StatusCode::OK {
+        if response.status() != StatusCode::OK {
             return Err(NETWORK);
         }
         if response.content_length().is_some_and(|n| n != self.size) {
@@ -192,7 +261,7 @@ fn fetch(url: &str) -> Option<String> {
         .build()
         .ok()?;
     let response = client.get(url).send().ok()?;
-    if response.status() != reqwest::StatusCode::OK {
+    if response.status() != StatusCode::OK {
         return None;
     }
     let mut body = String::new();
@@ -390,7 +459,22 @@ mod tests {
         updater.handle(Event::Checked(notice.clone(), package), &mut flow);
         let asset = updater.begin(notice["version"].as_str().unwrap()).unwrap();
         let mut file = tempfile::tempfile().unwrap();
-        asset.download(&mut file, |_| {}).unwrap();
+        let data: Value = serde_json::from_str(&body).unwrap();
+        let signed = data["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["name"] == format!("{ASSET}.sig"));
+        if signed {
+            asset.download(&mut file, |_| {}).unwrap();
+        } else {
+            // Release precedente alla firma: rifiutata prima di scaricare il pacchetto.
+            assert_eq!(asset.download(&mut file, |_| {}), Err(UNSIGNED));
+            assert_eq!(file.metadata().unwrap().len(), 0);
+            asset
+                .fetch_verified(&asset_client().unwrap(), &mut file, |_| {})
+                .unwrap();
+        }
         assert_eq!(file.metadata().unwrap().len(), asset.size);
         assert_eq!(flow, ControlFlow::Wait);
         assert_eq!(
@@ -420,6 +504,81 @@ mod tests {
         assert!(state.begin("v1.0.0").is_some());
         state.handle(Event::Finished(Ok(())), &mut flow);
         assert_eq!(flow, ControlFlow::Exit);
+    }
+
+    #[test]
+    fn only_a_signature_for_this_exact_package_is_accepted() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let key = STANDARD.encode(pair.public_key());
+        let hash = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+        let good = hash(b"abc");
+        let sign = |name, version, sha: &str| {
+            STANDARD.encode(pair.sign(signed_message(name, version, sha).as_bytes()))
+        };
+        let check = |text: &str| verify_signature(&key, ASSET, "v1.0.1", &good, text);
+        let valid = sign(ASSET, "1.0.1", &good);
+        assert_eq!(check(&format!("{valid}\n")), Ok(()));
+        // Altra versione, altro pacchetto, contenuto alterato.
+        assert_eq!(check(&sign(ASSET, "1.0.0", &good)), Err(FORGED));
+        assert_eq!(check(&sign("altro.exe", "1.0.1", &good)), Err(FORGED));
+        assert_eq!(check(&sign(ASSET, "1.0.1", &hash(b"abd"))), Err(FORGED));
+        // Una coppia diversa da quella nel codice non vale.
+        assert_eq!(
+            verify_signature(UPDATE_KEY, ASSET, "v1.0.1", &good, &valid),
+            Err(FORGED)
+        );
+        for text in ["", "non base64!", "AAAA", &valid[..84]] {
+            assert_eq!(check(text), Err(FORGED));
+        }
+    }
+
+    #[test]
+    fn missing_or_oversized_signature_is_refused() {
+        let read = |status, body: &str| read_signature(status, body.as_bytes());
+        assert_eq!(read(StatusCode::NOT_FOUND, "Not Found"), Err(UNSIGNED));
+        assert_eq!(read(StatusCode::BAD_GATEWAY, ""), Err(NETWORK));
+        assert_eq!(read(StatusCode::OK, &"A".repeat(129)), Err(FORGED));
+        assert_eq!(read_signature(StatusCode::OK, &[0xff][..]), Err(FORGED));
+        let line = "A".repeat(88) + "\n";
+        assert_eq!(read(StatusCode::OK, &line), Ok(line.clone()));
+    }
+
+    /// Firma prodotta da installer/sign.cjs con la chiave vera su un file di prova.
+    #[test]
+    fn release_key_matches_the_signing_tool() {
+        let hash = format!("{:x}", Sha256::digest(b"abc"));
+        let check = |version| {
+            verify_signature(
+                UPDATE_KEY,
+                "prova-firma.txt",
+                version,
+                &hash,
+                "zMK+9v0yL7FrjnAQ+e4x7g+QpaDqeewo/+P6Vqx+Yk3i0UGNiJUuRq+Iqdi3r5fCVI5xxN1nnPIpU65tx8HLBA==",
+            )
+        };
+        assert_eq!(check("v0.0.0"), Ok(()));
+        assert_eq!(check("v0.0.1"), Err(FORGED));
+    }
+
+    #[test]
+    #[ignore = "verifica il file in AEGIS_SIGNED_FILE, usato da check-auto-update.ps1"]
+    fn signed_file() {
+        let path = std::path::PathBuf::from(std::env::var_os("AEGIS_SIGNED_FILE").unwrap());
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let signature = std::fs::File::open(path.with_file_name(format!("{name}.sig"))).unwrap();
+        let signature = read_signature(StatusCode::OK, signature).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let version = env!("CARGO_PKG_VERSION");
+        let check = |bytes: &[u8], version| {
+            let hash = format!("{:x}", Sha256::digest(bytes));
+            verify_signature(UPDATE_KEY, name, version, &hash, &signature)
+        };
+        assert_eq!(check(&bytes, version), Ok(()));
+        assert_eq!(check(&bytes, "0.0.0"), Err(FORGED));
+        let middle = bytes.len() / 2;
+        bytes[middle] ^= 1;
+        assert_eq!(check(&bytes, version), Err(FORGED));
     }
 
     #[test]

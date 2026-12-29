@@ -10,7 +10,9 @@ pub fn shell(mode: &str) -> String {
             concat!(
                 include_str!("browser.css"),
                 include_str!("panel.css"),
-                include_str!("studio.css")
+                include_str!("studio.css"),
+                include_str!("passwords.css"),
+                include_str!("features.css")
             ),
         )
         .replace("__ICONS__", include_str!("icons.js"))
@@ -27,7 +29,15 @@ pub fn shell(mode: &str) -> String {
         .replace("__ADDONS__", include_str!("addons.js"))
         .replace("__ACTIONS__", include_str!("actions.js"))
         .replace("__EXTRAS__", include_str!("extras.js"))
+        .replace("__FEATURES__", include_str!("features.js"))
         .replace("__STUDIO__", include_str!("studio.js"))
+        .replace(
+            "__PASSWORDS__",
+            concat!(
+                include_str!("passwords_panel.js"),
+                include_str!("passwords.js")
+            ),
+        )
         .replace("__READER_STYLE__", &reader::engine(true))
         .replace("__READER__", include_str!("reader.js"))
         .replace("__ENGINE__", include_str!("local_engine.js"))

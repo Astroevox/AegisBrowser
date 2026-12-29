@@ -48,19 +48,67 @@ pub fn on_close_requested(view: &WebView, close: impl Fn() + 'static) -> Result<
     }
 }
 
-/// Risponde 403 alle richieste per cui `blocked(richiesta, pagina)` è vero.
+/// Tipo di risorsa con i nomi usati dalle liste di blocco. I documenti chiesti
+/// qui sono riquadri: la navigazione principale non passa dal filtro.
+fn kind(context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> &'static str {
+    match context {
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "sub_frame",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => "stylesheet",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => "media",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => "font",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
+        | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
+        | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE => "xmlhttprequest",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET => "websocket",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => "ping",
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_CSP_VIOLATION_REPORT => "csp_report",
+        _ => "other",
+    }
+}
+
+/// Stesso documento, a parte il frammento: la richiesta di rete non lo contiene.
+fn same_document(a: &str, b: &str) -> bool {
+    let bare = |url: &str| url.split('#').next().unwrap_or_default().len();
+    a[..bare(a)] == b[..bare(b)]
+}
+
+/// Risponde 403 alle richieste per cui `blocked(richiesta, pagina, tipo)` è vero.
 /// La navigazione principale non viene mai bloccata.
 pub fn filter_requests(
     view: &WebView,
-    blocked: impl Fn(&str, &str) -> bool + 'static,
+    blocked: impl Fn(&str, &str, &str) -> bool + 'static,
 ) -> Result<()> {
     let webview = view.webview();
     let page = Rc::new(RefCell::new(String::new()));
-    let top = page.clone();
+    let pending = Rc::new(Cell::new(0u64));
+    let (top, started) = (page.clone(), pending.clone());
     let navigation = NavigationStartingEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
+            let mut id = 0;
             // SAFETY: l'argomento vale per la durata di questa chiamata.
-            *top.borrow_mut() = text(|p| unsafe { args.Uri(p) })?;
+            unsafe {
+                *top.borrow_mut() = text(|p| args.Uri(p))?;
+                args.NavigationId(&mut id)?;
+            }
+            started.set(id);
+        }
+        Ok(())
+    }));
+    // Una navigazione annullata, o diventata un download, lascia aperta la pagina
+    // di prima: le sue richieste devono tornare a contare per lei.
+    let top = page.clone();
+    let finished = NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
+        if let (Some(webview), Some(args)) = (webview, args) {
+            let mut id = 0;
+            // SAFETY: vista e argomento valgono per la durata di questa chiamata.
+            unsafe {
+                args.NavigationId(&mut id)?;
+                if id == pending.get() {
+                    *top.borrow_mut() = text(|p| webview.Source(p))?;
+                }
+            }
         }
         Ok(())
     }));
@@ -74,8 +122,12 @@ pub fn filter_requests(
                 let request = args.Request()?;
                 text(|p| request.Uri(p))?
             };
+            let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+            args.ResourceContext(&mut context)?;
             let page = page.borrow();
-            if uri != *page && blocked(&uri, &page) {
+            let main =
+                context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && same_document(&uri, &page);
+            if !main && blocked(&uri, &page, kind(context)) {
                 let response = environment.CreateWebResourceResponse(
                     None,
                     403,
@@ -91,6 +143,7 @@ pub fn filter_requests(
     // SAFETY: i gestori restano del controllo; i filtri coprono tutte le richieste.
     unsafe {
         webview.add_NavigationStarting(&navigation, &mut token)?;
+        webview.add_NavigationCompleted(&finished, &mut token)?;
         webview.AddWebResourceRequestedFilter(
             &HSTRING::from("*"),
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
@@ -292,7 +345,8 @@ pub fn title(view: &WebView, into: &mut String) -> Result<()> {
     Ok(())
 }
 
-/// Salvataggio password e compilazione dei moduli integrati in WebView2.
+/// Compilazione dei moduli integrata in WebView2 (indirizzi e contatti). Le
+/// password nuove le salva Aegis; quelle già salvate da WebView2 restano usabili.
 pub fn set_autofill(view: &WebView, on: bool) -> Result<()> {
     // SAFETY: impostazioni lette e scritte sul thread del controllo.
     unsafe {
@@ -300,7 +354,7 @@ pub fn set_autofill(view: &WebView, on: bool) -> Result<()> {
             .webview()
             .Settings()?
             .cast::<ICoreWebView2Settings4>()?;
-        settings.SetIsPasswordAutosaveEnabled(on)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
         settings.SetIsGeneralAutofillEnabled(on)
     }
 }

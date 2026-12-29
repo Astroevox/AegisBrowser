@@ -7,7 +7,11 @@ const src = 'crates/aegis-desktop/src',
 const read = (n) => fs.readFileSync(path.join(src, n), 'utf8')
 let html = read('shell.html').replace(
   '__STYLE__',
-  () => read('browser.css') + read('panel.css') + read('studio.css'),
+  () => read('browser.css') +
+    read('panel.css') +
+    read('studio.css') +
+    read('passwords.css') +
+    read('features.css'),
 )
 html = html.replace('__READER_STYLE__', () =>
   read('reader_style.js').replace(
@@ -31,11 +35,14 @@ for (let f of [
   'actions',
   'addons',
   'extras',
+  'features',
   'studio',
+  'passwords',
   'reader',
   'app',
 ])
   html = html.replace('__' + f.toUpperCase() + '__', () =>
+    (f === 'passwords' ? read('passwords_panel.js') : '') +
     read((f === 'engine' ? 'local_engine' : f) + '.js').replace('__MODE__', ''),
   )
 const results = []

@@ -1,37 +1,34 @@
-//! Blocco di pubblicità e tracciatori di terze parti, per dominio.
+//! Blocco di pubblicità e tracciatori su Windows.
 //!
-//! Alla lista interna si aggiungono EasyList ed EasyPrivacy, scritte dagli autori
-//! di EasyList (<https://easylist.to/>) e distribuite con doppia licenza GPLv3
-//! oppure CC BY-SA 3.0. Non sono incluse nel programma: si scaricano nel profilo.
+//! Il motore `adblock` applica EasyList ed EasyPrivacy per intero: regole per
+//! percorso e tipo di risorsa, eccezioni e filtri estetici. La lista interna,
+//! solo per dominio e solo verso terze parti, vale anche senza liste scaricate.
+//!
+//! Il motore compilato sta in un file del profilo mappato in memoria: si apre in
+//! pochi millisecondi e le sue pagine non sono RAM privata del processo.
+use crate::{
+    lists::{self, Choice, site},
+    runtime,
+};
+use adblock::{Engine, FilterSet, lists::ParseOptions, request::Request};
 use std::{
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
-    io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
-    time::{Duration, SystemTime},
 };
 use url::Url;
 
-/// Nome del file nel profilo e indirizzo di origine.
-const SOURCES: [(&str, &str); 2] = [
-    ("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
-    (
-        "easyprivacy.txt",
-        "https://easylist.to/easylist/easyprivacy.txt",
-    ),
-];
-const MAX_LIST_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 // Limiti dei contatori, per non crescere senza fine.
 const MAX_PAGES: usize = 512;
 const MAX_DOMAINS: usize = 2048;
+/// Limiti di un messaggio con i nomi presenti nella pagina.
+const MAX_NAMES: usize = 2000;
+const MAX_MESSAGE: usize = 256 * 1024;
 
 #[derive(Default)]
 struct Settings {
-    off: bool,
-    lists_off: bool,
-    allowed_sites: HashSet<String>,
+    choice: Choice,
     blocked: u64,
     /// Host della pagina -> (richieste bloccate, momento dell'ultimo blocco).
     pages: HashMap<String, (u64, u64)>,
@@ -74,142 +71,21 @@ impl Settings {
     }
 }
 
-/// Regole ricavate dalle liste estese.
-#[derive(Default)]
-struct Rules {
-    block: Compact,
-    allow: Compact,
-}
-
-/// Solo le impronte a 64 bit, ordinate: 8 byte per regola invece di una stringa
-/// in tabella. Con centomila regole una collisione è praticamente impossibile.
-#[derive(Default)]
-struct Compact(Box<[u64]>);
-
-impl Compact {
-    fn new(names: HashSet<String>) -> Self {
-        let mut all: Vec<u64> = names.iter().map(|name| Self::print(name)).collect();
-        all.sort_unstable();
-        Self(all.into_boxed_slice())
-    }
-
-    fn print(name: &str) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        name.hash(&mut hasher);
-        hasher.finish()
-    }
-
-    fn contains(&self, name: &str) -> bool {
-        self.0.binary_search(&Self::print(name)).is_ok()
-    }
-
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-}
-
-impl Rules {
-    fn matches(&self, name: &str) -> bool {
-        suffix(name, |n| self.block.contains(n)) && !suffix(name, |n| self.allow.contains(n))
-    }
-
-    /// Legge le liste salvate nel profilo; quelle mancanti non contano.
-    fn read(profile: &Path) -> Self {
-        let text: Vec<String> = SOURCES
-            .iter()
-            .filter_map(|(name, _)| std::fs::read_to_string(profile.join("lists").join(name)).ok())
-            .collect();
-        Self::parse(text.iter().flat_map(|t| t.lines()))
-    }
-
-    /// Solo `||dominio^` e `@@||dominio^`, al più con `$third-party`. Tutto il resto
-    /// si ignora: interpretarlo a metà bloccherebbe più di quanto chiede la lista.
-    fn parse<'a>(lines: impl Iterator<Item = &'a str>) -> Self {
-        let (block, allow) = Self::names(lines);
-        Self {
-            block: Compact::new(block),
-            allow: Compact::new(allow),
-        }
-    }
-
-    /// Domini da bloccare e eccezioni, ancora come testo.
-    fn names<'a>(lines: impl Iterator<Item = &'a str>) -> (HashSet<String>, HashSet<String>) {
-        let mut block = HashSet::new();
-        let mut allow = HashSet::new();
-        let mut cancelled = Vec::new();
-        for line in lines {
-            let line = line.trim();
-            let (exception, line) = match line.strip_prefix("@@") {
-                Some(rest) => (true, rest),
-                None => (false, line),
-            };
-            let Some((domain, tail)) = line.strip_prefix("||").and_then(|l| l.split_once('^'))
-            else {
-                continue;
-            };
-            let valid = domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-                && domain
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
-            if !valid {
-                continue;
-            }
-            let options = match tail.strip_prefix('$') {
-                Some(options) => options,
-                None if tail.is_empty() => "",
-                None => continue,
-            };
-            let mut badfilter = false;
-            let known = options.split(',').all(|option| {
-                badfilter |= option == "badfilter";
-                matches!(option, "" | "third-party" | "badfilter")
-            });
-            if !known {
-                continue;
-            }
-            let domain = domain.to_ascii_lowercase();
-            match (exception, badfilter) {
-                (false, false) => drop(block.insert(domain)),
-                (true, false) => drop(allow.insert(domain)),
-                // `$badfilter` annulla la regola di blocco corrispondente.
-                (false, true) => cancelled.push(domain),
-                (true, true) => {}
-            }
-        }
-        for domain in cancelled {
-            block.remove(&domain);
-        }
-        (block, allow)
-    }
-}
-
-/// Regole in chiaro per chi non può chiedere richiesta per richiesta (WebKit).
-#[allow(dead_code)]
-pub struct Plain {
-    pub listed: Vec<String>,
-    pub exceptions: Vec<String>,
-    pub builtin: Vec<String>,
-    pub off_sites: Vec<String>,
+/// Selettori da nascondere in una pagina.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Cosmetic {
+    pub host: String,
+    pub selectors: Vec<String>,
+    /// Vero se la pagina può chiedere anche le regole per classe e id.
+    pub generic: bool,
 }
 
 #[derive(Clone)]
 pub struct Blocker {
     domains: Arc<HashSet<String>>,
     /// Liste estese, sostituite per intero dopo un aggiornamento.
-    extended: Arc<RwLock<Rules>>,
+    engine: Arc<RwLock<Option<Engine>>>,
     settings: Arc<Mutex<Settings>>,
-}
-
-fn parse(list: &str) -> impl Iterator<Item = String> + '_ {
-    list.lines()
-        .map(|line| line.split('#').next().unwrap_or_default())
-        // Accetta anche il formato hosts: "0.0.0.0 dominio".
-        .filter_map(|line| line.split_whitespace().last())
-        .filter(|name| name.contains('.'))
-        .map(str::to_ascii_lowercase)
 }
 
 /// Vero se l'insieme contiene il nome o un suo dominio superiore.
@@ -226,108 +102,105 @@ fn suffix(mut name: &str, found: impl Fn(&str) -> bool) -> bool {
 }
 
 fn host(url: &str) -> Option<String> {
+    // Gli indirizzi `data:` possono pesare megabyte: non hanno un host.
+    if url.starts_with("data:") {
+        return None;
+    }
     Url::parse(url)
         .ok()?
         .host_str()
         // "dominio.com." è lo stesso host di "dominio.com".
         .map(|h| h.trim_end_matches('.').to_owned())
+        .filter(|h| !h.is_empty())
 }
 
-/// Dominio registrabile: `a.example.co.uk` diventa `example.co.uk`.
-fn site(host: &str) -> &str {
-    psl::domain_str(host).unwrap_or(host)
+/// File del motore per le liste attuali: il nome cambia con liste e versione,
+/// così una finestra ancora aperta continua a usare il proprio.
+fn cache(profile: &Path) -> Option<PathBuf> {
+    let folder = lists::folder(profile);
+    let mut hasher = DefaultHasher::new();
+    env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    let mut any = false;
+    for (name, _) in lists::SOURCES {
+        let meta = std::fs::metadata(folder.join(name)).ok();
+        any |= meta.is_some();
+        meta.map(|m| (m.len(), m.modified().ok())).hash(&mut hasher);
+    }
+    any.then(|| folder.join(format!("engine-{:016x}.dat", hasher.finish())))
 }
 
-/// Vero se il file manca o ha più di 7 giorni.
-fn stale(file: &Path) -> bool {
-    std::fs::metadata(file)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|time| SystemTime::now().duration_since(time).ok())
-        .is_none_or(|age| age > MAX_AGE)
+fn compile(profile: &Path) -> Engine {
+    let mut set = FilterSet::new(false);
+    for text in lists::texts(profile) {
+        set.add_filter_list(text, ParseOptions::default());
+    }
+    Engine::new_with_filter_set(set)
 }
 
-fn download(url: &str) -> Option<Vec<u8>> {
-    let client = reqwest::blocking::Client::builder()
-        .https_only(true)
-        .timeout(Duration::from_secs(60))
-        .user_agent("AegisBrowser")
-        .build()
-        .ok()?;
-    let response = client.get(url).send().ok()?.error_for_status().ok()?;
-    let mut body = Vec::new();
-    response
-        .take(MAX_LIST_BYTES + 1)
-        .read_to_end(&mut body)
-        .ok()?;
-    // Scarta i file troppo grandi e le pagine che non sono una lista.
-    (body.len() as u64 <= MAX_LIST_BYTES && body.starts_with(b"[Adblock")).then_some(body)
-}
-
-/// Scrittura atomica: file temporaneo nella stessa cartella, poi rinomina.
-fn save(file: &Path, body: &[u8]) -> std::io::Result<()> {
-    let folder = file.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder)?;
-    let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-    temp.write_all(body)?;
-    temp.as_file().sync_all()?;
-    temp.persist(file)?;
-    Ok(())
+/// Toglie i motori superati; quelli usati da altre finestre non si cancellano.
+fn sweep(current: &Path) {
+    let Some(folder) = current.parent() else {
+        return;
+    };
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("engine-") && name.ends_with(".dat") && entry.path() != current {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 impl Blocker {
+    /// Apre il motore già compilato. Se manca lo prepara `update_lists`; fino ad
+    /// allora vale la sola lista interna.
     pub fn load(profile: &Path) -> Self {
-        let mut domains: HashSet<String> = parse(include_str!("blocklist.txt")).collect();
-        if let Ok(own) = std::fs::read_to_string(profile.join("blocklist.txt")) {
-            domains.extend(parse(&own));
-        }
+        let engine = cache(profile).and_then(|file| runtime::open_engine(&file));
         Self {
-            domains: Arc::new(domains),
-            extended: Arc::new(RwLock::new(Rules::read(profile))),
+            domains: Arc::new(lists::domains(profile)),
+            engine: Arc::new(RwLock::new(engine)),
             settings: Arc::default(),
         }
     }
 
-    /// Scarica le liste vecchie o mancanti e ricarica le regole.
+    /// Scarica le liste vecchie o mancanti e ricompila il motore se serve.
     /// Blocca il chiamante: va eseguita in un thread a parte.
-    #[allow(dead_code)]
     pub fn update_lists(&self, profile: &Path) {
-        let mut changed = false;
-        for (name, url) in SOURCES {
-            // Ricontrollato a ogni giro: la scelta può cambiare durante il download.
-            if self.settings.lock().is_ok_and(|s| s.lists_off) {
-                break;
-            }
-            let file = profile.join("lists").join(name);
-            if stale(&file)
-                && let Some(body) = download(url)
-            {
-                changed |= save(&file, &body).is_ok();
-            }
+        let before = cache(profile);
+        lists::refresh(profile, || {
+            self.settings.lock().is_ok_and(|s| s.choice.lists_off)
+        });
+        let Some(file) = cache(profile) else { return };
+        let ready = self.engine.read().is_ok_and(|e| e.is_some());
+        if ready && before.as_ref() == Some(&file) {
+            sweep(&file);
+            return;
         }
-        if changed {
-            // La lettura avviene fuori dal blocco, per non fermare l'interfaccia.
-            let rules = Rules::read(profile);
-            if let Ok(mut extended) = self.extended.write() {
-                *extended = rules;
-            }
-        }
+        // Un'altra finestra può averlo già compilato.
+        let engine = runtime::open_engine(&file).unwrap_or_else(|| {
+            let built = compile(profile);
+            let saved = lists::save(&file, &built.serialize()).is_ok();
+            // Se il disco non collabora il motore resta in memoria.
+            saved
+                .then(|| runtime::open_engine(&file))
+                .flatten()
+                .unwrap_or(built)
+        });
+        let old = self
+            .engine
+            .write()
+            .ok()
+            .and_then(|mut slot| slot.replace(engine));
+        // Il vecchio file si può cancellare solo dopo averlo chiuso.
+        drop(old);
+        sweep(&file);
     }
 
-    /// Stato scelto dalla barra: `{"on": bool, "off": ["sito", …], "lists"?: bool}`.
     pub fn configure(&self, raw: &str) {
-        #[derive(serde::Deserialize)]
-        struct Choice {
-            on: bool,
-            off: Vec<String>,
-            lists: Option<bool>,
-        }
-        if let Ok(choice) = serde_json::from_str::<Choice>(raw)
+        if let Some(choice) = Choice::parse(raw)
             && let Ok(mut settings) = self.settings.lock()
         {
-            settings.off = !choice.on;
-            settings.lists_off = !choice.lists.unwrap_or(true);
-            settings.allowed_sites = choice.off.iter().map(|h| site(h).to_owned()).collect();
+            settings.choice = choice;
         }
     }
 
@@ -337,7 +210,6 @@ impl Blocker {
     }
 
     /// Richieste bloccate per le pagine con lo stesso host di `page`.
-    #[allow(dead_code)]
     pub fn page_count(&self, page: &str) -> u64 {
         let Some(name) = host(page) else {
             return 0;
@@ -347,7 +219,6 @@ impl Blocker {
             .map_or(0, |s| s.pages.get(&name).map_or(0, |entry| entry.0))
     }
 
-    #[allow(dead_code)]
     pub fn reset_page(&self, page: &str) {
         if let Some(name) = host(page)
             && let Ok(mut settings) = self.settings.lock()
@@ -357,7 +228,6 @@ impl Blocker {
     }
 
     /// Totale dall'avvio e i 20 domini più bloccati.
-    #[allow(dead_code)]
     pub fn stats(&self) -> (u64, Vec<(String, u64)>) {
         let Ok(settings) = self.settings.lock() else {
             return (0, Vec::new());
@@ -372,59 +242,100 @@ impl Blocker {
         (settings.blocked, top)
     }
 
-    /// `None` se il blocco è spento.
-    #[allow(dead_code)]
-    pub fn plain(&self, profile: &Path) -> Option<Plain> {
-        let (lists_off, off_sites) = {
-            let settings = self.settings.lock().ok()?;
-            if settings.off {
-                return None;
-            }
-            (settings.lists_off, settings.allowed_sites.clone())
-        };
-        let text: Vec<String> = SOURCES
-            .iter()
-            .filter(|_| !lists_off)
-            .filter_map(|(name, _)| std::fs::read_to_string(profile.join("lists").join(name)).ok())
-            .collect();
-        let (listed, exceptions) = Rules::names(text.iter().flat_map(|t| t.lines()));
-        let sorted = |names: HashSet<String>| {
-            let mut names: Vec<_> = names.into_iter().collect();
-            names.sort_unstable();
-            names
-        };
-        Some(Plain {
-            listed: sorted(listed),
-            exceptions: sorted(exceptions),
-            builtin: sorted(self.domains.as_ref().clone()),
-            off_sites: sorted(off_sites),
+    /// `(blocco attivo, liste estese attive)` per le pagine di `host`.
+    fn active(&self, host: &str) -> (bool, bool) {
+        self.settings.lock().map_or((false, false), |s| {
+            let on = !s.choice.off && !s.choice.allowed_sites.contains(site(host));
+            (on, on && !s.choice.lists_off)
         })
     }
 
-    pub fn blocks(&self, request: &str, page: &str) -> bool {
+    /// `kind` è il tipo di risorsa con i nomi di `adblock`: `script`, `image`…
+    pub fn blocks(&self, request: &str, page: &str, kind: &str) -> bool {
         let Some(target) = host(request) else {
             return false;
         };
         let origin = host(page).unwrap_or_default();
-        // Il sito visitato direttamente non viene mai bloccato su se stesso.
-        if site(&target) == site(&origin) {
+        let (on, extended) = self.active(&origin);
+        if !on {
             return false;
         }
-        let builtin = suffix(&target, |n| self.domains.contains(n));
-        let Ok(mut settings) = self.settings.lock() else {
+        // La lista interna non blocca mai un sito su se stesso, e le eccezioni
+        // delle liste estese non la annullano.
+        let builtin =
+            site(&target) != site(&origin) && suffix(&target, |n| self.domains.contains(n));
+        if !builtin && !(extended && self.listed(request, &origin, kind)) {
+            return false;
+        }
+        if let Ok(mut settings) = self.settings.lock() {
+            settings.record(&origin, site(&target));
+        }
+        true
+    }
+
+    fn listed(&self, request: &str, origin: &str, kind: &str) -> bool {
+        let source = if origin.is_empty() {
+            String::new()
+        } else {
+            format!("https://{origin}/")
+        };
+        let Ok(request) = Request::new(request, &source, kind, "get") else {
             return false;
         };
-        if settings.off || settings.allowed_sites.contains(site(&origin)) {
-            return false;
+        self.engine.read().is_ok_and(|engine| {
+            engine
+                .as_ref()
+                .is_some_and(|e| e.check_network_request(&request).should_block())
+        })
+    }
+
+    /// Regole estetiche di una pagina. `None` se lì il blocco è spento.
+    pub fn cosmetic(&self, page: &str) -> Option<Cosmetic> {
+        let host = host(page)?;
+        if !self.active(&host).1 {
+            return None;
         }
-        // Le eccezioni delle liste estese non annullano la lista interna e la propria.
-        if !builtin
-            && (settings.lists_off || !self.extended.read().is_ok_and(|r| r.matches(&target)))
-        {
-            return false;
+        let found = self
+            .engine
+            .read()
+            .ok()?
+            .as_ref()?
+            .url_cosmetic_resources(page);
+        Some(Cosmetic {
+            host,
+            selectors: found.hide_selectors.into_iter().collect(),
+            generic: !found.generichide,
+        })
+    }
+
+    /// Regole generiche per le classi e gli id presenti nella pagina.
+    /// `names` arriva dalla pagina: `{"c": [classi], "i": [id]}`, con limiti.
+    pub fn cosmetic_names(&self, page: &str, names: &str) -> Option<Cosmetic> {
+        #[derive(serde::Deserialize)]
+        struct Names {
+            c: Vec<String>,
+            i: Vec<String>,
         }
-        settings.record(&origin, site(&target));
-        true
+        if names.len() > MAX_MESSAGE {
+            return None;
+        }
+        let names: Names = serde_json::from_str(names).ok()?;
+        let host = host(page)?;
+        if names.c.len() + names.i.len() > MAX_NAMES || !self.active(&host).1 {
+            return None;
+        }
+        let guard = self.engine.read().ok()?;
+        let engine = guard.as_ref()?;
+        let found = engine.url_cosmetic_resources(page);
+        if found.generichide {
+            return None;
+        }
+        let selectors = engine.hidden_class_id_selectors(&names.c, &names.i, &found.exceptions);
+        (!selectors.is_empty()).then_some(Cosmetic {
+            host,
+            selectors,
+            generic: true,
+        })
     }
 }
 
@@ -433,6 +344,24 @@ mod tests {
     use super::*;
 
     const PAGE: &str = "https://news.example.org/";
+
+    fn with_lists(profile: &Path, text: &str) -> Blocker {
+        // Entrambi i file presenti e recenti: i test non toccano mai la rete.
+        let folder = lists::folder(profile);
+        lists::save(&folder.join("easylist.txt"), text.as_bytes()).unwrap();
+        lists::save(&folder.join("easyprivacy.txt"), b"[Adblock]\n").unwrap();
+        let blocker = Blocker::load(profile);
+        blocker.update_lists(profile);
+        blocker
+    }
+
+    fn engines(profile: &Path) -> usize {
+        std::fs::read_dir(lists::folder(profile))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("engine-"))
+            .count()
+    }
 
     #[test]
     fn blocks_listed_third_parties_only() {
@@ -443,63 +372,179 @@ mod tests {
         )
         .unwrap();
         let blocker = Blocker::load(temp.path());
-        assert!(blocker.blocks("https://stats.g.doubleclick.net/x", PAGE));
-        assert!(blocker.blocks("https://ads.test/x", PAGE));
-        assert!(!blocker.blocks("https://cdn.example.org/x", PAGE));
-        assert!(!blocker.blocks("https://notdoubleclick.net/x", PAGE));
+        assert!(blocker.blocks("https://stats.g.doubleclick.net/x", PAGE, "script"));
+        assert!(blocker.blocks("https://ads.test/x", PAGE, "image"));
+        assert!(!blocker.blocks("https://cdn.example.org/x", PAGE, "script"));
+        assert!(!blocker.blocks("https://notdoubleclick.net/x", PAGE, "script"));
         assert!(!blocker.blocks(
             "https://www.hotjar.com/app.js",
-            "https://insights.hotjar.com/"
+            "https://insights.hotjar.com/",
+            "script"
         ));
         blocker.configure(r#"{"on":true,"off":["www.example.org"]}"#);
-        assert!(!blocker.blocks("https://doubleclick.net/x", PAGE));
+        assert!(!blocker.blocks("https://doubleclick.net/x", PAGE, "script"));
         blocker.configure(r#"{"on":false,"off":[]}"#);
-        assert!(!blocker.blocks("https://doubleclick.net/x", PAGE));
+        assert!(!blocker.blocks("https://doubleclick.net/x", PAGE, "script"));
         assert_eq!(blocker.count(), 2);
     }
 
     #[test]
-    fn reads_only_the_safe_subset() {
-        let list = "[Adblock Plus 2.0]\n! commento\n||Uno.test^\n||due.test^$third-party\n\
-            @@||ok.uno.test^\n||tre.test^$script\n||quattro.test^$third-party,domain=a.com\n\
-            ||cinque.test/banner^\n||sei.test^/x\n||sette.test\nexample.com##.ad\n\
-            ||otto.*^\n/nove.test/\n||dieci.test^\n||dieci.test^$badfilter\n\
-            @@||due.test^$script\n";
-        let rules = Rules::parse(list.lines());
-        assert_eq!(rules.block.len(), 2);
-        assert_eq!(rules.allow.len(), 1);
-        assert!(rules.matches("a.uno.test"));
-        assert!(!rules.matches("x.ok.uno.test"));
-        assert!(rules.matches("due.test"));
+    fn network_rules_follow_path_type_party_and_exceptions() {
+        let temp = tempfile::tempdir().unwrap();
+        let blocker = with_lists(
+            temp.path(),
+            "[Adblock Plus 2.0]\n/ads/*.js$script\n@@||example.org/ads/player.js$script\n\
+             ||widget.test^$third-party\n||pics.test^$image\n||cdn.test^$domain=other.test\n\
+             ||annullata.test^\n||annullata.test^$badfilter\n",
+        );
+        let hit = |url, kind| blocker.blocks(url, PAGE, kind);
+        // Percorso, anche dal dominio del sito, ma solo per il tipo indicato.
+        assert!(hit("https://news.example.org/ads/top.js", "script"));
+        assert!(!hit("https://news.example.org/ads/top.js", "image"));
+        assert!(!hit("https://news.example.org/leads.js", "script"));
+        // Eccezione @@.
+        assert!(!hit("https://example.org/ads/player.js", "script"));
+        // `$third-party`: mai per il sito stesso.
+        assert!(hit("https://a.widget.test/x", "sub_frame"));
+        assert!(!blocker.blocks("https://a.widget.test/x", "https://widget.test/", "script"));
+        assert!(hit("https://pics.test/1.png", "image"));
+        assert!(!hit("https://pics.test/1.js", "script"));
+        // `$domain` guarda la pagina, `$badfilter` annulla la regola.
+        assert!(!hit("https://cdn.test/x", "script"));
+        assert!(blocker.blocks("https://cdn.test/x", "https://a.other.test/", "script"));
+        assert!(!hit("https://annullata.test/x", "script"));
+        // Indirizzi strani: mai bloccati e mai un errore.
+        for odd in [
+            "",
+            "data:text/html,x",
+            "blob:https://a.test/1",
+            "https://",
+            "è",
+        ] {
+            assert!(!hit(odd, "script"), "{odd}");
+        }
+        assert!(!blocker.blocks("https://cdn.test/x", "", "script"));
     }
 
     #[test]
     fn uses_saved_lists_unless_disabled() {
         let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join("lists").join("easylist.txt");
-        save(&file, b"[Adblock]\n||extra.test^\n@@||doubleclick.net^\n").unwrap();
-        assert!(!stale(&file));
-        let blocker = Blocker::load(temp.path());
-        assert!(blocker.blocks("https://a.extra.test./x", PAGE));
+        let blocker = with_lists(
+            temp.path(),
+            "[Adblock]\n||extra.test^\n@@||doubleclick.net^\nexample.org##.banner\n",
+        );
+        assert!(blocker.blocks("https://a.extra.test./x", PAGE, "script"));
         // L'eccezione non tocca la lista interna.
-        assert!(blocker.blocks("https://doubleclick.net/x", PAGE));
+        assert!(blocker.blocks("https://doubleclick.net/x", PAGE, "script"));
         blocker.configure(r#"{"on":true,"off":[],"lists":false}"#);
-        assert!(!blocker.blocks("https://extra.test/x", PAGE));
-        assert!(blocker.blocks("https://doubleclick.net/x", PAGE));
-        // Con le liste spente non si scarica nulla: il file mancante resta mancante.
-        blocker.update_lists(temp.path());
-        assert!(!temp.path().join("lists").join("easyprivacy.txt").exists());
+        assert!(!blocker.blocks("https://extra.test/x", PAGE, "script"));
+        assert!(blocker.blocks("https://doubleclick.net/x", PAGE, "script"));
+        assert_eq!(blocker.cosmetic(PAGE), None);
+        blocker.configure(r#"{"on":true,"off":["example.org"]}"#);
+        assert!(!blocker.blocks("https://extra.test/x", PAGE, "script"));
+        assert_eq!(blocker.cosmetic(PAGE), None);
+        assert_eq!(blocker.cosmetic_names(PAGE, r#"{"c":[],"i":[]}"#), None);
         blocker.configure(r#"{"on":true,"off":[]}"#);
-        assert!(blocker.blocks("https://extra.test/x", PAGE));
+        assert!(blocker.blocks("https://extra.test/x", PAGE, "script"));
+        assert!(blocker.cosmetic(PAGE).is_some());
+    }
+
+    #[test]
+    fn cosmetic_selectors_match_the_site() {
+        let temp = tempfile::tempdir().unwrap();
+        let blocker = with_lists(
+            temp.path(),
+            "[Adblock Plus 2.0]\nexample.org##.banner\naltro.test##.solo-altro\n\
+             ##.ad-box\n###sponsor\n##div[data-ad]\nexample.org#@#.ad-box\n\
+             @@||pulito.test^$generichide\n",
+        );
+        let here = blocker.cosmetic(PAGE).unwrap();
+        assert_eq!(here.host, "news.example.org");
+        assert!(here.generic);
+        assert!(here.selectors.contains(&".banner".to_owned()));
+        assert!(here.selectors.contains(&"div[data-ad]".to_owned()));
+        assert!(!here.selectors.contains(&".solo-altro".to_owned()));
+        // Classi e id: solo quelli presenti, tolte le eccezioni del sito.
+        let names = r#"{"c":["ad-box","testo"],"i":["sponsor"]}"#;
+        let found = blocker.cosmetic_names(PAGE, names).unwrap();
+        assert_eq!(found.selectors, ["#sponsor"]);
+        let other = blocker
+            .cosmetic_names("https://altro.test/", names)
+            .unwrap();
+        assert_eq!(other.selectors, [".ad-box", "#sponsor"]);
+        assert!(!blocker.cosmetic("https://pulito.test/").unwrap().generic);
+        assert_eq!(blocker.cosmetic_names("https://pulito.test/", names), None);
+        // Messaggi rotti, vuoti o enormi.
+        for bad in ["", "[]", "{}", r#"{"c":[1],"i":[]}"#, r#"{"c":[],"i":[]}"#] {
+            assert_eq!(blocker.cosmetic_names(PAGE, bad), None, "{bad}");
+        }
+        let many = serde_json::json!({"c": vec!["ad-box"; MAX_NAMES + 1], "i": []}).to_string();
+        assert_eq!(blocker.cosmetic_names("https://altro.test/", &many), None);
+        assert_eq!(blocker.cosmetic("about:blank"), None);
+    }
+
+    #[test]
+    fn keeps_one_compiled_engine_and_recovers() {
+        let temp = tempfile::tempdir().unwrap();
+        let first = with_lists(temp.path(), "[Adblock]\n||uno.test^\n");
+        assert_eq!(engines(temp.path()), 1);
+        // Un nuovo avvio usa subito il file, senza ricompilare.
+        let second = Blocker::load(temp.path());
+        assert!(second.blocks("https://uno.test/x", PAGE, "script"));
+        // Lista nuova mentre l'altra finestra usa ancora il vecchio motore.
+        let next = with_lists(temp.path(), "[Adblock]\n||due.test^\n||tre.test^\n");
+        assert!(next.blocks("https://due.test/x", PAGE, "script"));
+        assert!(first.blocks("https://uno.test/x", PAGE, "script"));
+        drop((first, second));
+        next.update_lists(temp.path());
+        assert_eq!(engines(temp.path()), 1);
+        drop(next);
+        // File rovinato: si riparte dalle liste.
+        let file = cache(temp.path()).unwrap();
+        std::fs::write(&file, b"rotto").unwrap();
+        let again = Blocker::load(temp.path());
+        assert!(!again.blocks("https://due.test/x", PAGE, "script"));
+        again.update_lists(temp.path());
+        assert!(again.blocks("https://due.test/x", PAGE, "script"));
+    }
+
+    #[test]
+    fn answers_while_the_engine_is_replaced() {
+        let temp = tempfile::tempdir().unwrap();
+        let blocker = with_lists(temp.path(), "[Adblock]\n||uno.test^\n##.ad-box\n");
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    for _ in 0..200 {
+                        assert!(blocker.blocks("https://uno.test/x", PAGE, "script"));
+                        assert!(blocker.cosmetic(PAGE).is_some());
+                    }
+                });
+            }
+            scope.spawn(|| {
+                for n in 0..5 {
+                    let text = format!("[Adblock]\n||uno.test^\n||n{n}.test^\n");
+                    let file = lists::folder(temp.path()).join("easylist.txt");
+                    lists::save(&file, text.as_bytes()).unwrap();
+                    // Come un altro avvio: il file cambia sotto il motore aperto.
+                    *blocker.engine.write().unwrap() = Some(compile(temp.path()));
+                    blocker.update_lists(temp.path());
+                }
+            });
+        });
     }
 
     #[test]
     fn counts_per_page_and_domain() {
         let temp = tempfile::tempdir().unwrap();
         let blocker = Blocker::load(temp.path());
-        blocker.blocks("https://a.doubleclick.net/x", PAGE);
-        blocker.blocks("https://b.doubleclick.net/x", PAGE);
-        blocker.blocks("https://hotjar.com/x", "https://other.example.com/");
+        blocker.blocks("https://a.doubleclick.net/x", PAGE, "image");
+        blocker.blocks("https://b.doubleclick.net/x", PAGE, "image");
+        blocker.blocks(
+            "https://hotjar.com/x",
+            "https://other.example.com/",
+            "script",
+        );
         assert_eq!(blocker.page_count("https://news.example.org/altra"), 2);
         let (total, top) = blocker.stats();
         assert_eq!(total, 3);
@@ -526,15 +571,31 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let blocker = Blocker::load(temp.path());
         blocker.update_lists(temp.path());
-        for (name, _) in SOURCES {
-            assert!(temp.path().join("lists").join(name).exists(), "{name}");
+        for (name, _) in lists::SOURCES {
+            assert!(lists::folder(temp.path()).join(name).exists(), "{name}");
         }
-        let rules = blocker.extended.read().unwrap();
+        let time = std::time::Instant::now();
+        let again = Blocker::load(temp.path());
+        println!("apertura: {:?}", time.elapsed());
+        let time = std::time::Instant::now();
+        let found = again.cosmetic("https://www.repubblica.it/").unwrap();
         println!(
-            "regole: {} blocchi, {} eccezioni",
-            rules.block.len(),
-            rules.allow.len()
+            "{} selettori in {:?}",
+            found.selectors.len(),
+            time.elapsed()
         );
-        assert!(rules.block.len() > 1000);
+        let time = std::time::Instant::now();
+        for n in 0..1000 {
+            again.blocks(&format!("https://cdn{n}.test/a/b/{n}.js"), PAGE, "script");
+        }
+        println!("mille richieste: {:?}", time.elapsed());
+        let file = cache(temp.path()).unwrap();
+        println!("motore: {} byte", std::fs::metadata(file).unwrap().len());
+        assert!(again.blocks(
+            "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+            PAGE,
+            "script"
+        ));
+        assert!(found.selectors.len() > 100);
     }
 }
