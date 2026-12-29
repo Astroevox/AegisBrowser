@@ -64,6 +64,8 @@ pub struct Manager {
     root: PathBuf,
     context: WebContext,
     control: Option<WebView>,
+    /// Pagina di un'estensione da aprire appena il motore ha elencato le estensioni.
+    opening: Option<String>,
     items: Vec<Extension>,
     metadata: HashMap<String, Package>,
     proxy: Proxy,
@@ -97,6 +99,7 @@ impl Manager {
             context: WebContext::new(Some(dir)),
             root,
             control: None,
+            opening: None,
             items: Vec::new(),
             metadata,
             proxy,
@@ -127,10 +130,11 @@ impl Manager {
             None
         }
     }
-    // Do not keep an about:blank control tab in front of actual pages
-    // when an extension enumerates tabs in this profile.
+    // La vista about:blank di controllo serve solo durante un'operazione: tenuta
+    // aperta è un processo in più in Gestione attività e una scheda vuota per le
+    // estensioni che elencano le schede. Si ricrea alla prossima richiesta.
     pub fn page_created(&mut self) {
-        if !self.busy && !self.routed.is_empty() {
+        if !self.busy {
             self.control = None;
         }
     }
@@ -393,6 +397,13 @@ impl Manager {
                 })
                 .map_err(|_| FAILED)
             }
+            // Senza viste aperte nel profilo l'estensione non è pronta: prima la
+            // vista di controllo carica le estensioni, poi si apre la pagina.
+            "addonsOpen" if self.control.is_none() => {
+                self.opening = Some(value.to_owned());
+                self.busy = true;
+                self.list(win)
+            }
             "addonsOpen" => self.page(win, value),
             "addonsTestPopup" if diagnostic => {
                 #[cfg(debug_assertions)]
@@ -562,7 +573,7 @@ impl Manager {
             }
             Event::Listed(result) => {
                 self.busy = false;
-                self.page_created();
+                let opening = self.opening.take();
                 // The runtime also reports Edge's PDF viewer and clipboard. Never
                 // offer to disable/remove them or count them as a user installation.
                 self.items = result?
@@ -586,6 +597,11 @@ impl Manager {
                     .and_then(|_| fs::rename(temp, file))
                     .map_err(|_| "Impossibile salvare i dettagli delle estensioni.")?;
                 self.publish(ui, "");
+                if let Some(value) = opening {
+                    self.page(win, &value)?;
+                }
+                // La pagina aperta tiene vivo il profilo: il controllo non serve più.
+                self.page_created();
             }
             #[cfg(debug_assertions)]
             Event::Inspect => {
