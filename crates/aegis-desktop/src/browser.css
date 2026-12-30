@@ -519,6 +519,15 @@ nav > button {
 .dark .tab.active {
   box-shadow: inset 0 0 0 1px var(--line);
 }
+/* Link trascinato sulla barra: la scheda sotto il puntatore e il «+» lo segnalano. */
+header.linkDrop #newTab,
+header .tab.linkTarget,
+header .tab.active.linkTarget {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+header.linkDrop #newTab {
+  color: var(--accent);
+}
 .tab span {
   flex: 1;
 }

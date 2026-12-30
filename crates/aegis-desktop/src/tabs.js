@@ -187,6 +187,8 @@ function draw() {
         e.preventDefault()
     }
     t.ondrop = (e) => {
+      // I link trascinati qui li gestisce la barra intera.
+      if (!e.dataTransfer.types.includes('application/x-aegis-tab')) return
       e.preventDefault()
       reorder(Number(e.dataTransfer.getData('application/x-aegis-tab')), p.id)
     }

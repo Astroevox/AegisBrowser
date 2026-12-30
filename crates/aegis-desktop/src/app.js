@@ -9,6 +9,48 @@ for (let op of ['min', 'max', 'quit', 'back', 'forward'])
 $('#reload').onclick = stopOrReload
 $('#home').onclick = home
 $('#newTab').onclick = () => add()
+// Un link lasciato sulla barra delle schede si apre in una scheda nuova:
+// dopo la scheda su cui cade, altrimenti in fondo.
+{
+  const bar = $('header')
+  const isLink = (e) =>
+    !e.dataTransfer.types.includes('application/x-aegis-tab') &&
+    (e.dataTransfer.types.includes('text/uri-list') ||
+      e.dataTransfer.types.includes('text/plain'))
+  const target = (e) => e.target.closest?.('.tab')
+  const clear = () => {
+    bar.classList.remove('linkDrop')
+    for (const t of bar.querySelectorAll('.linkTarget'))
+      t.classList.remove('linkTarget')
+  }
+  bar.addEventListener('dragover', (e) => {
+    if (!isLink(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'link'
+    bar.classList.add('linkDrop')
+    const over = target(e)
+    for (const t of bar.querySelectorAll('.linkTarget'))
+      if (t !== over) t.classList.remove('linkTarget')
+    over?.classList.add('linkTarget')
+  })
+  bar.addEventListener('dragleave', (e) => {
+    if (!bar.contains(e.relatedTarget)) clear()
+  })
+  bar.addEventListener('drop', (e) => {
+    if (!isLink(e)) return
+    e.preventDefault()
+    const after = Number(target(e)?.dataset.id) || 0
+    clear()
+    const list = e.dataTransfer.getData('text/uri-list')
+    const url = (
+      list.split(/\r?\n/).find((l) => l && !l.startsWith('#')) ||
+      e.dataTransfer.getData('text/plain')
+    )
+      .trim()
+      .slice(0, 8192)
+    if (url && !/\s/.test(url)) add(url, after)
+  })
+}
 $('#more').onclick = mainMenu
 $('#tabSearch').onclick = searchTabs
 $('#star').removeAttribute('aria-label')
