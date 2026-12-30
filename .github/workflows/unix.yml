@@ -27,10 +27,14 @@ jobs:
           n=10
           while kill -0 $app 2>/dev/null; do sleep 5; import -window root shots/linux-$n.png; n=$((n+1)); done
           wait $app
+          # Secondo avvio: le regole non cambiano e non vanno ricompilate.
+          target/release/aegis > shots/linux-again.log 2>&1
           SH
           xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- bash run.sh
-          cat shots/linux.log
+          cat shots/linux.log shots/linux-again.log
           grep -q '"failed":\[\]' <(sed 's/\\//g' shots/linux.log)
+          grep -q '"failed":\[\]' <(sed 's/\\//g' shots/linux-again.log)
+          grep -q 'regole già compilate' shots/linux-again.log
       - name: Pacchetto .deb
         run: |
           cargo build -p aegis-lite --release --locked
@@ -78,8 +82,12 @@ jobs:
           n=10
           while kill -0 $app 2>/dev/null; do sleep 5; screencapture -x shots/macos-$n.png || true; n=$((n+1)); done
           wait $app
-          cat shots/macos.log
+          # Secondo avvio: le regole non cambiano e non vanno ricompilate.
+          AEGIS_DATA="$PWD/qa-data" AEGIS_QA_SCRIPT="$PWD/crates/aegis-lite/smoke.js" target/release/aegis > shots/macos-again.log 2>&1
+          cat shots/macos.log shots/macos-again.log
           grep -q '"failed":\[\]' <(sed 's/\\//g' shots/macos.log)
+          grep -q '"failed":\[\]' <(sed 's/\\//g' shots/macos-again.log)
+          grep -q 'regole già compilate' shots/macos-again.log
       - name: Pacchetto .dmg
         run: |
           cargo build -p aegis-lite --release --locked --target aarch64-apple-darwin

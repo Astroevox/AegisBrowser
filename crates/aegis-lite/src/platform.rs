@@ -7,6 +7,35 @@ use wry::{WebView, WebViewBuilder};
 /// Vero da quando il motore ha accettato le regole.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// Impronta delle regole compilate per ultime, accanto all'archivio di WebKit.
+/// Se le regole non cambiano si carica la versione già compilata: compilarle
+/// di nuovo a ogni avvio teneva la CPU al massimo per qualche secondo.
+#[cfg_attr(windows, allow(dead_code))]
+mod compiled {
+    use sha2::{Digest, Sha256};
+    use std::path::Path;
+
+    const MARK: &str = "aegis.sha256";
+
+    pub fn digest(rules: &str) -> String {
+        Sha256::digest(rules.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+    pub fn same(cache: &Path, digest: &str) -> bool {
+        std::fs::read_to_string(cache.join(MARK)).is_ok_and(|d| d.trim() == digest)
+    }
+    /// Prima di compilare: un'interruzione non lascia un'impronta sbagliata.
+    pub fn forget(cache: &Path) {
+        let _ = std::fs::remove_file(cache.join(MARK));
+    }
+    pub fn remember(cache: &Path, digest: &str) {
+        let _ = std::fs::create_dir_all(cache);
+        let _ = std::fs::write(cache.join(MARK), digest);
+    }
+}
+
 /// Letto solo dalla diagnostica della CI.
 #[cfg_attr(not(feature = "qa"), allow(dead_code))]
 pub fn blocking() -> bool {
@@ -126,11 +155,65 @@ mod system {
         VIEWS.with(|views| views.borrow_mut().push(manager));
     }
 
+    /// Una richiesta di regole: serve a ricompilare se il caricamento fallisce.
+    struct Job {
+        rules: String,
+        cache: PathBuf,
+        digest: String,
+    }
+
+    /// Compila e salva nell'archivio di WebKit. Prende possesso di store e job.
+    unsafe fn compile(store: *mut ffi::WebKitUserContentFilterStore, job: Box<Job>) {
+        compiled::forget(&job.cache);
+        let bytes = glib::Bytes::from(job.rules.as_bytes());
+        // SAFETY: store valido; il job torna a `saved` e lì viene liberato.
+        unsafe {
+            ffi::webkit_user_content_filter_store_save(
+                store,
+                c"aegis".as_ptr(),
+                bytes.to_glib_none().0,
+                ptr::null_mut(),
+                Some(saved),
+                Box::into_raw(job).cast(),
+            );
+        }
+    }
+
+    unsafe extern "C" fn loaded(
+        store: *mut webkit2gtk::glib::gobject_ffi::GObject,
+        result: *mut webkit2gtk::gio::ffi::GAsyncResult,
+        data: glib::ffi::gpointer,
+    ) {
+        // SAFETY: `data` è il job creato in `set_rules`.
+        let job = unsafe { Box::from_raw(data.cast::<Job>()) };
+        let mut error = ptr::null_mut();
+        // SAFETY: richiamata da WebKit con lo store della richiesta.
+        let filter = unsafe {
+            ffi::webkit_user_content_filter_store_load_finish(store.cast(), result, &mut error)
+        };
+        if !error.is_null() {
+            // SAFETY: errore restituito da GLib e non ancora liberato.
+            unsafe { glib::ffi::g_error_free(error) };
+        }
+        if filter.is_null() {
+            // Archivio mancante o di un'altra versione di WebKit: si ricompila.
+            // SAFETY: lo store passa alla compilazione, che lo libera.
+            unsafe { compile(store.cast(), job) };
+            return;
+        }
+        // SAFETY: lo store è stato creato per questa sola richiesta.
+        unsafe { glib::gobject_ffi::g_object_unref(store) };
+        eprintln!("Aegis: blocco attivo (regole già compilate)");
+        install(filter);
+    }
+
     unsafe extern "C" fn saved(
         store: *mut webkit2gtk::glib::gobject_ffi::GObject,
         result: *mut webkit2gtk::gio::ffi::GAsyncResult,
-        _: glib::ffi::gpointer,
+        data: glib::ffi::gpointer,
     ) {
+        // SAFETY: `data` è il job passato a `compile`.
+        let job = unsafe { Box::from_raw(data.cast::<Job>()) };
         let mut error = ptr::null_mut();
         // SAFETY: richiamata da WebKit con lo store della richiesta.
         let filter = unsafe {
@@ -146,6 +229,8 @@ mod system {
             }
             return;
         }
+        compiled::remember(&job.cache, &job.digest);
+        eprintln!("Aegis: blocco attivo (regole compilate)");
         install(filter);
     }
 
@@ -179,18 +264,27 @@ mod system {
         let Ok(path) = CString::new(cache.to_string_lossy().as_bytes()) else {
             return;
         };
-        let bytes = glib::Bytes::from_owned(rules.into_bytes());
-        // SAFETY: stringhe terminate da zero; WebKit prende i propri riferimenti.
+        let digest = compiled::digest(&rules);
+        let same = compiled::same(cache, &digest);
+        let job = Box::new(Job {
+            rules,
+            cache: cache.to_path_buf(),
+            digest,
+        });
+        // SAFETY: stringhe terminate da zero; store e job passano alle richiamate.
         unsafe {
             let store = ffi::webkit_user_content_filter_store_new(path.as_ptr());
-            ffi::webkit_user_content_filter_store_save(
-                store,
-                c"aegis".as_ptr(),
-                bytes.to_glib_none().0,
-                ptr::null_mut(),
-                Some(saved),
-                ptr::null_mut(),
-            );
+            if same {
+                ffi::webkit_user_content_filter_store_load(
+                    store,
+                    c"aegis".as_ptr(),
+                    ptr::null_mut(),
+                    Some(loaded),
+                    Box::into_raw(job).cast(),
+                );
+            } else {
+                compile(store, job);
+            }
         }
     }
 }
@@ -257,6 +351,8 @@ mod system {
             return;
         }
         let size = rules.len();
+        let digest = compiled::digest(&rules);
+        let same = compiled::same(cache, &digest);
         // SAFETY: chiamata sul thread principale; il blocco vive finché serve a WebKit.
         unsafe {
             // Un archivio esplicito: quello predefinito dipende dal pacchetto `.app`.
@@ -265,9 +361,12 @@ mod system {
                 eprintln!("Aegis: blocco non attivato, archivio delle regole assente");
                 return;
             };
+            let folder_path = cache.to_path_buf();
+            let mark = digest.clone();
             let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
                 match Retained::retain(list) {
                     Some(list) => {
+                        compiled::remember(&folder_path, &mark);
                         install(Some(list));
                         eprintln!("Aegis: blocco attivo ({size} byte di regole)");
                     }
@@ -280,11 +379,41 @@ mod system {
                     ),
                 }
             });
-            store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-                Some(&NSString::from_str("aegis")),
-                Some(&NSString::from_str(&rules)),
-                Some(&done),
-            );
+            let compile = {
+                let store = store.clone();
+                let cache = cache.to_path_buf();
+                move || {
+                    compiled::forget(&cache);
+                    store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+                        Some(&NSString::from_str("aegis")),
+                        Some(&NSString::from_str(&rules)),
+                        Some(&done),
+                    );
+                }
+            };
+            if same {
+                // Già compilate: si caricano senza rifare il lavoro.
+                let fallback = std::cell::Cell::new(Some(compile));
+                let found = RcBlock::new(move |list: *mut WKContentRuleList, _: *mut NSError| {
+                    match Retained::retain(list) {
+                        Some(list) => {
+                            eprintln!("Aegis: blocco attivo (regole già compilate)");
+                            install(Some(list));
+                        }
+                        None => {
+                            if let Some(compile) = fallback.take() {
+                                compile();
+                            }
+                        }
+                    }
+                });
+                store.lookUpContentRuleListForIdentifier_completionHandler(
+                    Some(&NSString::from_str("aegis")),
+                    Some(&found),
+                );
+            } else {
+                compile();
+            }
         }
     }
 }
