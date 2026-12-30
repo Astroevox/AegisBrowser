@@ -7,7 +7,7 @@ if (!$compiler) { throw 'Inno Setup 6 non trovato' }
 cargo build -p aegis-desktop --locked --features qa
 if ($LASTEXITCODE) { throw 'Build del browser QA fallita' }
 $exe = Get-Item -LiteralPath 'target\debug\aegis-desktop.exe'
-$loader = Get-ChildItem target\debug\build\webview2-com-sys-*\out\x64\WebView2Loader.dll |
+$loader = Get-ChildItem target\debug\build\webview2-com-sys-*\out\x64\WebView2Loader.dll, target\debug\build\webview2-com-sys\*\out\x64\WebView2Loader.dll -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime | Select-Object -Last 1
 if (!$loader) { throw 'WebView2Loader.dll non trovata' }
 & $compiler /Q /DQA "/DLoader=$($loader.FullName)" /Otarget /FAegisUpdateQa setup.iss

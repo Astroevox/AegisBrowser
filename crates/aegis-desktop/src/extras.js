@@ -127,13 +127,25 @@ function downloadSize(bytes) {
     }) + [' B', ' KB', ' MB', ' GB'][power]
   )
 }
+// Scelta salvata nel programma, che la rimanda dopo ogni modifica.
+function downloadConnections(count, failed) {
+  $('#downloadConnections').value = String(count)
+  $('#connectionsHelp').textContent = failed
+    ? 'Scelta non salvata. Riprova.'
+    : count > 1
+      ? 'Se il server lo permette, i file più grandi di 2 MB si scaricano in ' +
+        count +
+        ' pezzi in parallelo. Altrimenti si usa una connessione sola.'
+      : 'Ogni file si scarica con una connessione sola.'
+}
 function downloadStatus(x) {
   if (x.state === 'done')
     return [downloadSize(x.received), 'Fine'].filter(Boolean).join(' · ')
   if (x.state === 'failed') return 'Interrotto'
   if (x.state === 'cancelled') return 'Annullato'
+  const lines = x.connections > 1 ? ' · ' + x.connections + ' connessioni' : ''
   return x.total > 0
-    ? downloadPercent(x) + '% di ' + downloadSize(x.total)
+    ? downloadPercent(x) + '% di ' + downloadSize(x.total) + lines
     : x.received > 0
       ? downloadSize(x.received) + ' · In corso'
       : 'In corso…'
@@ -373,6 +385,8 @@ function initExtras() {
   }
   $('#permissionSettings').onclick = () => library('permissions')
   $('#downloadSettings').onclick = () => library('downloads')
+  $('#downloadConnections').onchange = (event) =>
+    send('downloadConnections', event.target.value)
   $('#downloadButton').onclick = () => downloadMenu()
   $('#updateCheck').onclick = () => send('updateCheck')
   $('#updateLater').onclick = () => $('#updateDialog').close()

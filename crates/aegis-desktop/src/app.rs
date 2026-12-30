@@ -91,6 +91,8 @@ pub struct App {
     pub updater: update::Updater,
     /// Distingue i numeri dei download di avvii diversi.
     run: u64,
+    /// Download a più connessioni, in prova o in corso: il segnale di annullamento.
+    pub jobs: HashMap<u64, Arc<AtomicBool>>,
 }
 
 impl App {
@@ -152,6 +154,7 @@ impl App {
             session,
             popups: HashMap::new(),
             blocker,
+            jobs: HashMap::new(),
             run: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_micros() as u64),
@@ -237,7 +240,12 @@ impl App {
             Msg::PopupClose(id) => {
                 self.popups.remove(&id);
             }
+            Msg::DownloadOffer(starting) => self.download_offer(starting),
+            Msg::DownloadProbed(starting, plan) => self.download_probed(starting, plan),
             Msg::Download(item) => {
+                if item.state != runtime::DownloadState::Running {
+                    self.jobs.remove(&item.key);
+                }
                 let name = item
                     .path
                     .file_name()
@@ -255,6 +263,7 @@ impl App {
                         "run": self.run, "key": item.key, "name": name,
                         "path": item.path.to_string_lossy(), "state": state,
                         "received": item.received, "total": item.total,
+                        "connections": item.connections,
                     })
                 ));
             }

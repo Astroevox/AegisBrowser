@@ -150,6 +150,7 @@ The full list is for Windows. See [Linux and macOS](#-linux-and-macos) for what 
 **Tools**
 - Built-in password manager: encrypted on this device, asks before saving, fills only when you choose, password generator, CSV import and export
 - Animated download button with live progress and recent files
+- Multi-connection downloads on Windows: large files are split into parallel parts when the server supports it (8 connections by default, 1–32 in Settings), otherwise a normal single download
 - On-device English to Italian translation (Mozilla Bergamot)
 - Dyslexia-friendly reading mode and read aloud
 - Chrome Web Store extensions (Manifest V3, experimental)

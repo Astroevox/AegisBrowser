@@ -42,6 +42,7 @@ impl App {
     /// Stato iniziale, inviato quando la barra è pronta.
     pub fn features_ready(&self) {
         self.dns_status(false);
+        self.download_status(false);
         self.profile_list(None);
         // Una finestra privata non parla di ciò che è successo nelle altre.
         if self.session != Mode::Private && !self.qa.active {

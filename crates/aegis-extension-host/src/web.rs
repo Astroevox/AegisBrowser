@@ -167,10 +167,38 @@ pub struct Download {
     pub received: i64,
     pub total: i64,
     pub state: DownloadState,
+    /// Connessioni in parallelo; 1 quando scarica il motore.
+    pub connections: u32,
+}
+
+/// Download appena chiesto da una pagina e messo in attesa: chi lo riceve
+/// decide con [`resolve_download`] se prenderlo o lasciarlo al motore.
+#[derive(Debug, Clone)]
+pub struct Starting {
+    pub key: u64,
+    pub uri: String,
+    pub path: PathBuf,
+    /// Dimensione dichiarata dal server, 0 se sconosciuta.
+    pub total: i64,
+    /// Cookie del profilo per quell'indirizzo, anche HttpOnly.
+    pub cookie: String,
+    pub referer: String,
+    pub agent: String,
+}
+
+type Report = Rc<dyn Fn(Download)>;
+
+/// Download in attesa di una decisione, con ciò che serve per proseguire.
+struct Waiting {
+    args: ICoreWebView2DownloadStartingEventArgs,
+    deferral: ICoreWebView2Deferral,
+    op: ICoreWebView2DownloadOperation,
+    report: Report,
 }
 
 thread_local! {
     static ACTIVE: RefCell<HashMap<u64, ICoreWebView2DownloadOperation>> = RefCell::default();
+    static WAITING: RefCell<HashMap<u64, Waiting>> = RefCell::default();
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -205,46 +233,146 @@ fn snapshot(key: u64, op: &ICoreWebView2DownloadOperation) -> Result<Download> {
             COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => DownloadState::Failed,
             _ => DownloadState::Running,
         },
+        connections: 1,
     })
 }
 
-/// Mostra un solo riquadro, quello della barra. Il motore gestisce il trasferimento.
-pub fn on_download(view: &WebView, report: impl Fn(Download) + 'static) -> Result<()> {
-    let report = Rc::new(report);
-    let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else { return Ok(()) };
-        // SAFETY: l'operazione e i suoi eventi restano su questo thread.
+/// Segue un download fatto dal motore, con una sola connessione.
+fn watch(key: u64, op: &ICoreWebView2DownloadOperation, report: Report) -> Result<()> {
+    ACTIVE.with(|a| a.borrow_mut().insert(key, op.clone()));
+    let progress = report.clone();
+    let last = Cell::new(Instant::now());
+    let bytes = BytesReceivedChangedEventHandler::create(Box::new(move |op, _| {
+        if let Some(op) = op
+            && last.get().elapsed() > Duration::from_millis(500)
+        {
+            last.set(Instant::now());
+            progress(snapshot(key, &op)?);
+        }
+        Ok(())
+    }));
+    let finished = report.clone();
+    let state = StateChangedEventHandler::create(Box::new(move |op, _| {
+        if let Some(op) = op {
+            let now = snapshot(key, &op)?;
+            if now.state != DownloadState::Running {
+                ACTIVE.with(|a| a.borrow_mut().remove(&key));
+            }
+            finished(now);
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: l'operazione e i suoi eventi restano su questo thread.
+    unsafe {
+        op.add_BytesReceivedChanged(&bytes, &mut token)?;
+        op.add_StateChanged(&state, &mut token)?;
+        // Può essere già finito mentre aspettava la decisione.
+        report(snapshot(key, op)?);
+    }
+    Ok(())
+}
+
+/// Cookie, agente e pagina di provenienza: il necessario per ripetere la richiesta.
+fn starting(
+    webview: &ICoreWebView2,
+    key: u64,
+    uri: String,
+    path: PathBuf,
+    total: i64,
+    offer: Rc<dyn Fn(Starting)>,
+) -> Result<()> {
+    // SAFETY: il controllo appartiene a questo thread; le stringhe sono copiate.
+    let (agent, referer, cookies) = unsafe {
+        let agent = webview
+            .Settings()?
+            .cast::<ICoreWebView2Settings2>()
+            .and_then(|s| text(|p| s.UserAgent(p)))
+            .unwrap_or_default();
+        let referer = text(|p| webview.Source(p)).unwrap_or_default();
+        (
+            agent,
+            referer,
+            webview.cast::<ICoreWebView2_2>()?.CookieManager()?,
+        )
+    };
+    let target = HSTRING::from(uri.as_str());
+    let handler = GetCookiesCompletedHandler::create(Box::new(move |result, list| {
+        let mut cookie = Vec::new();
+        if result.is_ok()
+            && let Some(list) = list
+        {
+            let mut count = 0;
+            // SAFETY: elenco immutabile letto nella sua callback.
+            unsafe {
+                list.Count(&mut count)?;
+                for index in 0..count {
+                    let item = list.GetValueAtIndex(index)?;
+                    let name = text(|p| item.Name(p))?;
+                    let value = text(|p| item.Value(p))?;
+                    cookie.push(format!("{name}={value}"));
+                }
+            }
+        }
+        offer(Starting {
+            key,
+            uri,
+            path,
+            total,
+            cookie: cookie.join("; "),
+            referer,
+            agent,
+        });
+        Ok(())
+    }));
+    // SAFETY: WebView2 trattiene il gestore fino alla risposta.
+    unsafe { cookies.GetCookies(&target, &handler) }
+}
+
+/// Mostra un solo riquadro, quello della barra. I download http e https
+/// restano in attesa e passano a `offer`; gli altri li fa subito il motore.
+pub fn on_download(
+    view: &WebView,
+    report: impl Fn(Download) + 'static,
+    offer: impl Fn(Starting) + 'static,
+) -> Result<()> {
+    let report: Report = Rc::new(report);
+    let offer: Rc<dyn Fn(Starting)> = Rc::new(offer);
+    let handler = DownloadStartingEventHandler::create(Box::new(move |sender, args| {
+        let (Some(webview), Some(args)) = (sender, args) else {
+            return Ok(());
+        };
+        // SAFETY: l'operazione, la richiesta e i loro eventi restano su questo thread.
         unsafe {
+            args.SetHandled(true)?;
             let op = args.DownloadOperation()?;
             let key = NEXT.fetch_add(1, Ordering::Relaxed);
-            ACTIVE.with(|a| a.borrow_mut().insert(key, op.clone()));
-            report(snapshot(key, &op)?);
-            let progress = report.clone();
-            let last = Cell::new(Instant::now());
-            let bytes = BytesReceivedChangedEventHandler::create(Box::new(move |op, _| {
-                if let Some(op) = op
-                    && last.get().elapsed() > Duration::from_millis(500)
-                {
-                    last.set(Instant::now());
-                    progress(snapshot(key, &op)?);
-                }
-                Ok(())
-            }));
-            let finished = report.clone();
-            let state = StateChangedEventHandler::create(Box::new(move |op, _| {
-                if let Some(op) = op {
-                    let now = snapshot(key, &op)?;
-                    if now.state != DownloadState::Running {
-                        ACTIVE.with(|a| a.borrow_mut().remove(&key));
-                    }
-                    finished(now);
-                }
-                Ok(())
-            }));
-            let mut token = 0;
-            op.add_BytesReceivedChanged(&bytes, &mut token)?;
-            op.add_StateChanged(&state, &mut token)?;
-            args.SetHandled(true)?;
+            let uri = text(|p| op.Uri(p))?;
+            let path = PathBuf::from(text(|p| args.ResultFilePath(p))?);
+            let mut total = 0;
+            let _ = op.TotalBytesToReceive(&mut total);
+            let mut first = snapshot(key, &op)?;
+            first.path = path.clone();
+            report(first);
+            let web = uri.starts_with("https://") || uri.starts_with("http://");
+            if !web {
+                return watch(key, &op, report.clone());
+            }
+            WAITING.with(|w| {
+                w.borrow_mut().insert(
+                    key,
+                    Waiting {
+                        deferral: args.GetDeferral()?,
+                        args: args.clone(),
+                        op,
+                        report: report.clone(),
+                    },
+                );
+                Ok::<_, windows::core::Error>(())
+            })?;
+            if starting(&webview, key, uri, path, total, offer.clone()).is_err() {
+                resolve_download(key, false);
+            }
         }
         Ok(())
     }));
@@ -254,6 +382,23 @@ pub fn on_download(view: &WebView, report: impl Fn(Download) + 'static) -> Resul
         view.webview()
             .cast::<ICoreWebView2_4>()?
             .add_DownloadStarting(&handler, &mut token)
+    }
+}
+
+/// `take`: il motore rinuncia e il file lo scarica il chiamante. Altrimenti
+/// il download prosegue nel motore come sempre.
+pub fn resolve_download(key: u64, take: bool) {
+    let Some(waiting) = WAITING.with(|w| w.borrow_mut().remove(&key)) else {
+        return;
+    };
+    // SAFETY: stessa richiesta, stesso thread che l'ha ricevuta.
+    unsafe {
+        if take {
+            let _ = waiting.args.SetCancel(true);
+        } else {
+            let _ = watch(key, &waiting.op, waiting.report);
+        }
+        let _ = waiting.deferral.Complete();
     }
 }
 

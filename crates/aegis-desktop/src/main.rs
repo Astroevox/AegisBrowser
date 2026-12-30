@@ -11,6 +11,7 @@ mod commands;
 mod crash;
 mod crx;
 mod doh;
+mod downloads;
 mod engine;
 mod extensions;
 mod features;
@@ -22,6 +23,7 @@ mod lists;
 mod native_panel;
 mod package;
 mod page;
+mod parallel;
 mod passwords;
 mod popup;
 mod profiles;
@@ -78,6 +80,9 @@ pub(crate) enum Msg {
     PopupChanged(tao::window::WindowId),
     PopupClose(tao::window::WindowId),
     Download(runtime::Download),
+    /// Download in attesa: si prova a dividerlo in più connessioni.
+    DownloadOffer(runtime::Starting),
+    DownloadProbed(runtime::Starting, Option<Box<parallel::Plan>>),
     Permissions(Option<Vec<runtime::Permission>>),
     Passwords(passwords::Event),
     Update(update::Event),

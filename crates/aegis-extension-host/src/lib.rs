@@ -10,11 +10,13 @@ mod clipboard;
 mod filters;
 mod process;
 mod protect;
+mod sparse;
 mod web;
 pub use clipboard::*;
 pub use filters::*;
 pub use process::*;
 pub use protect::*;
+pub use sparse::*;
 pub use web::*;
 
 #[derive(Debug, Clone)]

@@ -43,7 +43,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aegis-desktop"
-version = "0.20.5"
+version = "0.21.0"
 dependencies = [
  "adblock",
  "aegis-extension-host",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-lite"
-version = "0.20.5"
+version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "block2",

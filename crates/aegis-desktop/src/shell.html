@@ -265,12 +265,14 @@
 <label><span>Frase segreta<small>Uguale su tutti i PC, almeno 10 caratteri. Non viene salvata né inviata: se la perdi i dati sul server restano illeggibili.</small></span><input type="password" id="syncPhrase" autocomplete="off"></label>
 <label><span id="syncState" role="status">Non configurata.</span><span><button type="button" class="outline" id="syncSave">Attiva</button> <button type="button" class="outline" id="syncRun" hidden>Sincronizza ora</button> <button type="button" class="outline" id="syncOff" hidden>Disattiva</button></span></label>
 </div>
+<h3>Download</h3>
+<label class="soloWindows"><span>Connessioni per download<small id="connectionsHelp" aria-live="polite">Se il server lo permette, i file più grandi di 2 MB si scaricano a pezzi in parallelo. Altrimenti si usa una connessione sola.</small></span><select id="downloadConnections" aria-describedby="connectionsHelp"><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8" selected>8</option><option value="16">16</option><option value="24">24</option><option value="32">32</option></select></label>
+<label>Elenco dei download<button type="button" class="outline" id="downloadSettings">Apri elenco</button></label>
 <h3>Privacy</h3>
 <label><span>Liste estese EasyList ed EasyPrivacy<small>Scaricate da easylist.to e aggiornate ogni settimana.</small></span><input type="checkbox" id="listsFlag" checked></label>
 <label><span>Blocca pubblicità e tracciatori<small>Ferma le richieste ai domini pubblicitari più diffusi. Dal menu puoi escludere un sito.</small></span><input type="checkbox" id="shieldFlag" checked></label>
 <label class="soloWindows"><span>DNS cifrato (DoH)<small id="dnsHelp" aria-live="polite"></small></span><select id="dnsMode" aria-describedby="dnsHelp"><option value="off">Spento</option><option value="auto" selected>Automatico</option><option value="cloudflare">Cloudflare</option><option value="quad9">Quad9</option><option value="google">Google</option><option value="custom">Personalizzato</option></select></label>
 <label>Permessi dei siti<button type="button" class="outline" id="permissionSettings">Gestisci</button></label>
-<label>Download<button type="button" class="outline" id="downloadSettings">Apri elenco</button></label>
 <label>Aggiornamenti di Aegis<button type="button" class="outline" id="updateCheck">Controlla ora</button></label>
 <label class="soloWindows"><span>Rapporti di arresto anomalo<small id="crashCount">Restano su questo PC, al massimo 10.</small></span><button type="button" class="outline" id="crashOpen">Apri cartella</button></label>
 <label>Suggerisci preferiti, schede e cronologia locale<input type="checkbox" id="suggestFlag"></label>

@@ -30,6 +30,7 @@ pub enum Op {
     CrashTest,
     Dns,
     DownloadCancel,
+    DownloadConnections,
     DownloadReveal,
     Drag,
     Drop,
@@ -167,9 +168,10 @@ impl App {
             Op::PrivateWindow => self.new_window(Mode::Private, &value),
             Op::DownloadCancel => {
                 if let Ok(key) = value.parse() {
-                    runtime::cancel_download(key);
+                    self.download_cancel(key);
                 }
             }
+            Op::DownloadConnections => self.download_connections(&value),
             Op::DownloadReveal => reveal(&value),
             Op::PermissionList => self.permissions(),
             Op::PermissionReset => {

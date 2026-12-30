@@ -15,9 +15,16 @@ pub fn protect(view: &WebView, proxy: &EventLoopProxy<Msg>, blocker: &Blocker) {
     });
     let _ = runtime::on_process_failed(view, |failure| crash::engine(&failure));
     let report = proxy.clone();
-    let _ = runtime::on_download(view, move |download| {
-        let _ = report.send_event(Msg::Download(download));
-    });
+    let offer = proxy.clone();
+    let _ = runtime::on_download(
+        view,
+        move |download| {
+            let _ = report.send_event(Msg::Download(download));
+        },
+        move |starting| {
+            let _ = offer.send_event(Msg::DownloadOffer(starting));
+        },
+    );
 }
 
 pub fn new_page(

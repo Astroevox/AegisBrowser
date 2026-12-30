@@ -5,7 +5,7 @@ Set-Location (Split-Path $PSScriptRoot)
 cargo build -p aegis-desktop --release --locked
 if ($LASTEXITCODE) { throw 'Compilazione fallita.' }
 
-$loader = Get-ChildItem target\release\build\webview2-com-sys-*\out\x64\WebView2Loader.dll |
+$loader = Get-ChildItem target\release\build\webview2-com-sys-*\out\x64\WebView2Loader.dll, target\release\build\webview2-com-sys\*\out\x64\WebView2Loader.dll -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $loader) { throw 'WebView2Loader.dll non trovata.' }
 Copy-Item $loader.FullName target\release -Force

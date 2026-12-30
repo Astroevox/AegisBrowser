@@ -9,7 +9,7 @@ if($Release){$build+='--release'}
 & cargo @build
 if($LASTEXITCODE -ne 0){throw 'Build fallita'}
 $out="$PSScriptRoot\..\target\qa\$profileDir"
-if(!(Test-Path "$out\WebView2Loader.dll")){Copy-Item (Get-ChildItem "$out\build\webview2-com-sys-*\out\x64\WebView2Loader.dll" | Select-Object -First 1) $out}
+if(!(Test-Path "$out\WebView2Loader.dll")){Copy-Item (Get-ChildItem "$out\build\webview2-com-sys-*\out\x64\WebView2Loader.dll","$out\build\webview2-com-sys\*\out\x64\WebView2Loader.dll" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1) $out}
 $proc=Start-Process -FilePath "$out\aegis-desktop.exe" -ArgumentList $mode -WindowStyle Hidden -PassThru
 $timeout=if($ProbeBitwarden -or $Extensions){125000}else{51000}
 if(!$proc.WaitForExit($timeout)){throw 'Timeout WebView2'}
