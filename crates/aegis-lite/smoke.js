@@ -52,7 +52,8 @@
       check('file normale caricato', result.normal === 'loaded')
     }
 
-    favorite()
+    // La stella alterna: con dati di un avvio precedente il preferito c'è già.
+    if (!saved.some((x) => x.url.includes('example.org'))) favorite()
     check('preferito salvato', saved.some((x) => x.url.includes('example.org')))
     add('https://www.wikipedia.org/')
     for (let i = 0; i < 20 && !/wikipedia/i.test(current().title); i++)
