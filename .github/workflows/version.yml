@@ -1,0 +1,17 @@
+name: Versione
+# La versione nei Cargo.toml deve essere quella del tag della release: il
+# programma la confronta con il tag per decidere se offrire l'aggiornamento.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+jobs:
+  version:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - run: bash installer/check-version.sh

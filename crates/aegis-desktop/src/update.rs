@@ -502,6 +502,8 @@ mod tests {
         let old = "https://api.github.com/repos/astroplanet04/AegisBrowser/releases/latest";
         let body = fetch(old).unwrap();
         assert_eq!(offer(RELEASES, &body, "0.0.0").0["state"], "new");
+        // Un'installazione della release precedente riceve l'offerta.
+        assert_eq!(offer(RELEASES, &body, "0.23.0").0["state"], "new");
     }
 
     #[test]

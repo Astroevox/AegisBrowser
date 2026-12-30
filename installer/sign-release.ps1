@@ -10,6 +10,14 @@ if (!$Version) {
 }
 $Version = $Version -replace '^v', ''
 
+# La versione firmata deve essere quella dei sorgenti del rilascio: il programma
+# la confronta con il tag per offrire gli aggiornamenti.
+foreach ($crate in 'aegis-desktop', 'aegis-lite') {
+    $text = Get-Content -LiteralPath (Join-Path $root "crates\$crate\Cargo.toml") -Raw
+    $own = [regex]::Match($text, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+    if ($own -ne $Version) { throw "$crate dichiara la versione $own, non $Version" }
+}
+
 # I nomi devono coincidere con ASSET, DEB e APPIMAGE in update.rs.
 $names = 'AegisBrowser-Setup.exe', 'AegisBrowser-linux-amd64.deb', 'AegisBrowser-linux-x86_64.AppImage', 'AegisBrowser-macos.dmg'
 $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $Folder $_) -PathType Leaf })
