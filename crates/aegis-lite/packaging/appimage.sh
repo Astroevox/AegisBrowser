@@ -6,6 +6,7 @@ set -euo pipefail
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/aegis-lite/Cargo.toml)
 root=target/AppDir
 tool=target/appimagetool-1.9.1
+runtime=target/appimage-runtime-20251108
 rm -rf "$root" && mkdir -p "$root" dist
 
 # Strumento ufficiale, versione fissa e impronta controllata.
@@ -14,6 +15,13 @@ if [ ! -x "$tool" ]; then
     https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
   echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $tool" | sha256sum -c -
   chmod +x "$tool"
+fi
+# Anche il runtime inserito nell'AppImage ha versione fissa: senza, lo strumento
+# scaricherebbe ogni volta l'ultima build.
+if [ ! -f "$runtime" ]; then
+  curl -fsSL -o "$runtime" \
+    https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+  echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $runtime" | sha256sum -c -
 fi
 
 install -Dm755 target/release/aegis "$root/usr/bin/aegis"
@@ -42,5 +50,5 @@ exec "$here/usr/bin/aegis" "$@"
 APPRUN
 
 # Senza FUSE sulle macchine della CI lo strumento si estrae e si esegue da sé.
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$root" dist/AegisBrowser-linux-x86_64.AppImage
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream --runtime-file "$runtime" "$root" dist/AegisBrowser-linux-x86_64.AppImage
 chmod +x dist/AegisBrowser-linux-x86_64.AppImage

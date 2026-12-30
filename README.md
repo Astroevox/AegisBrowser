@@ -12,10 +12,10 @@
 [![Downloads](https://img.shields.io/github/downloads/astroplanet04/AegisBrowser/total?style=flat-square&color=2ea043)](https://github.com/astroplanet04/AegisBrowser/releases)
 ![Rust](https://img.shields.io/badge/built%20with-Rust-dea584?style=flat-square)
 
-[![Windows](https://img.shields.io/badge/Windows-Download-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-Setup.exe)
+[![Windows](https://img.shields.io/badge/Windows-.exe-0078D6?style=for-the-badge)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-Setup.exe)
 [![Debian / Ubuntu](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-.deb-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-linux-amd64.deb)
 [![Linux](https://img.shields.io/badge/Linux-AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-linux-x86_64.AppImage)
-[![macOS](https://img.shields.io/badge/macOS-.dmg-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-macos.dmg)
+[![macOS](https://img.shields.io/badge/macOS-.dmg-A2AAAD?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-macos.dmg)
 
 [Install](#-install) · [Features](#-features) · [Updates](#-updates) · [Linux and macOS](#-linux-and-macos) · [Architecture](ARCHITECTURE.md) · [License](#-license)
 

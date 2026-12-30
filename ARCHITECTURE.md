@@ -10,6 +10,8 @@ Risparmio memoria usa TrySuspend e Resume per le pagine inattive, dopo aver cont
 
 `crates/aegis-lite` è un secondo programma sul motore WebKit di sistema. Non copia l’interfaccia: include con `#[path]` i moduli portabili di aegis-desktop (indirizzi, disposizione, pagina della barra, blocco, preferiti, sincronizzazione, aggiornamenti) e gli stessi file HTML, CSS e JavaScript. `lite.css` e `lite.js` nascondono le funzioni assenti. `platform.rs` contiene le sole parti diverse: su Linux le viste stanno in un `gtk::Fixed`, su macOS sono figlie della finestra. `rules.rs` traduce le liste nel formato dei content blocker di WebKit, che le compila in secondo piano e le applica dentro il motore. `runtime.rs` cifra i segreti con AES-256-GCM e una chiave in un file leggibile solo dall’utente. Su Windows il programma si compila solo per provare il guscio comune, senza blocco.
 
+Su Linux lo stesso binario esce come `.deb` (`packaging/linux.sh`) e come AppImage (`packaging/appimage.sh`, appimagetool e runtime a versione fissa). L'AppImage usa il WebKitGTK del sistema. `update.rs` sceglie il pacchetto con la variabile `APPIMAGE`, impostata dal runtime: il `.deb` passa da `pkexec dpkg`, l'AppImage viene ricopiata e verificata accanto al file in uso e poi rinominata al suo posto, senza permessi di amministratore.
+
 `smoke.js` è la prova guidata della CI (`unix.yml`), attiva solo con la feature `qa`: parte quando la barra è pronta, controlla blocco, schede, menu e impostazioni e salva le schermate.
 
 ## Interfaccia a margini
