@@ -112,20 +112,22 @@ mod system {
             .with(|slot| slot.borrow().clone())
             .ok_or(wry::Error::UnsupportedWindowHandle)?;
         let view = builder.build_gtk(&fixed)?;
-        #[cfg(feature = "qa")]
+        // WebKitGTK scarica da sé solo gli allegati: un file che non sa mostrare
+        // verrebbe ignorato in silenzio. Come negli altri browser, si scarica.
         view.webview().connect_decide_policy(|_, decision, kind| {
             use webkit2gtk::{
-                PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,
+                PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision,
+                ResponsePolicyDecisionExt,
             };
-            if kind == PolicyDecisionType::Response
-                && let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>()
+            if kind != PolicyDecisionType::Response
+                || decision
+                    .downcast_ref::<ResponsePolicyDecision>()
+                    .is_none_or(|r| r.is_mime_type_supported())
             {
-                eprintln!(
-                    "Aegis qa: risposta, tipo mostrabile {}",
-                    response.is_mime_type_supported()
-                );
+                return false;
             }
-            false
+            decision.download();
+            true
         });
         if COMPACT.load(Ordering::Relaxed) {
             use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt};
