@@ -15,7 +15,9 @@ use tao::event_loop::{ControlFlow, EventLoopProxy};
 #[path = "update_install.rs"]
 mod install;
 
-const RELEASES: &str = "https://api.github.com/repos/astroplanet04/AegisBrowser/releases/latest";
+// Il proprietario è cambiato da astroplanet04 ad Astroevox: GitHub reindirizza
+// i vecchi indirizzi, ma qui si usa quello attuale.
+const RELEASES: &str = "https://api.github.com/repos/Astroevox/AegisBrowser/releases/latest";
 #[cfg(windows)]
 const ASSET: &str = "AegisBrowser-Setup.exe";
 #[cfg(target_os = "linux")]
@@ -205,13 +207,14 @@ fn package(data: &Value, tag: &str) -> Option<Package> {
         return None;
     }
     let name = asset();
-    let url =
-        format!("https://github.com/astroplanet04/AegisBrowser/releases/download/{tag}/{name}");
     let asset = data["assets"].as_array()?.iter().find(|asset| {
         asset["name"] == name
             && asset["state"] == "uploaded"
-            && asset["browser_download_url"] == url
+            && asset["browser_download_url"]
+                .as_str()
+                .is_some_and(|url| official_url(url, tag, name))
     })?;
+    let url = asset["browser_download_url"].as_str()?.to_owned();
     let size = asset["size"].as_u64()?;
     let hash = asset["digest"].as_str()?.strip_prefix("sha256:")?;
     if !(1..=MAX_SIZE).contains(&size)
@@ -226,6 +229,22 @@ fn package(data: &Value, tag: &str) -> Option<Package> {
         size,
         sha256: hash.to_ascii_lowercase(),
     })
+}
+
+/// File di una release di AegisBrowser su GitHub. Il proprietario può cambiare
+/// nome (è già successo): conta il percorso, il pacchetto resta firmato.
+fn official_url(url: &str, tag: &str, name: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://github.com/") else {
+        return false;
+    };
+    let Some((owner, path)) = rest.split_once('/') else {
+        return false;
+    };
+    (1..=39).contains(&owner.len())
+        && owner
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && path == format!("AegisBrowser/releases/download/{tag}/{name}")
 }
 
 fn endpoint() -> Option<String> {
@@ -267,8 +286,21 @@ fn newer(data: &Value, current: &str) -> Option<Option<(String, String)>> {
 fn fetch(url: &str) -> Option<String> {
     let client = Client::builder()
         .https_only(true)
-        .redirect(if url == RELEASES {
-            Policy::none()
+        .redirect(if url.starts_with("https://api.github.com/") {
+            // Dopo un cambio di nome GitHub risponde 301 verso
+            // /repositories/<id>: si segue solo dentro api.github.com.
+            Policy::custom(|attempt| {
+                let next = attempt.url();
+                if attempt.previous().len() < 3
+                    && next.scheme() == "https"
+                    && next.host_str() == Some("api.github.com")
+                    && next.port().is_none()
+                {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            })
         } else {
             Policy::limited(4)
         })
@@ -465,6 +497,14 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "usa la rete"]
+    fn old_owner_still_answers() {
+        let old = "https://api.github.com/repos/astroplanet04/AegisBrowser/releases/latest";
+        let body = fetch(old).unwrap();
+        assert_eq!(offer(RELEASES, &body, "0.0.0").0["state"], "new");
+    }
+
+    #[test]
     #[ignore = "scarica la release pubblica senza eseguirla"]
     fn public_download() {
         let body = fetch(RELEASES).unwrap();
@@ -653,7 +693,7 @@ mod tests {
     #[test]
     fn only_a_matching_official_release_can_be_installed() {
         let url = format!(
-            "https://github.com/astroplanet04/AegisBrowser/releases/download/v1.0.0/{}",
+            "https://github.com/Astroevox/AegisBrowser/releases/download/v1.0.0/{}",
             asset()
         );
         let data = serde_json::json!({
@@ -670,6 +710,27 @@ mod tests {
             (
                 "browser_download_url",
                 serde_json::json!("https://example.org/a"),
+            ),
+            (
+                "browser_download_url",
+                serde_json::json!(format!(
+                    "https://github.com/a/b/AegisBrowser/releases/download/v1.0.0/{}",
+                    asset()
+                )),
+            ),
+            (
+                "browser_download_url",
+                serde_json::json!(format!(
+                    "https://github.com/x/AegisBrowser2/releases/download/v1.0.0/{}",
+                    asset()
+                )),
+            ),
+            (
+                "browser_download_url",
+                serde_json::json!(format!(
+                    "https://github.com/x/AegisBrowser/releases/download/v1.0.1/{}",
+                    asset()
+                )),
             ),
         ] {
             let mut bad = data.clone();

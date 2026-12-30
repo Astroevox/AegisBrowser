@@ -15,7 +15,7 @@ $('#star').removeAttribute('aria-label')
 $('#star').onclick = favorite
 $('#bookmarks').onclick = () => library('saved')
 $('#customize').onclick = () => library('settings')
-$('#repo').onclick = () => add('https://github.com/astroplanet04/AegisBrowser')
+$('#repo').onclick = () => add('https://github.com/Astroevox/AegisBrowser')
 $('#location').onsubmit = (e) => {
   e.preventDefault()
   go(addr.value)

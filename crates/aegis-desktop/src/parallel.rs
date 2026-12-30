@@ -807,7 +807,7 @@ mod tests {
     #[test]
     #[ignore = "usa la rete"]
     fn public_server() {
-        let uri = "https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-linux-amd64.deb";
+        let uri = "https://github.com/Astroevox/AegisBrowser/releases/latest/download/AegisBrowser-linux-amd64.deb";
         let client = client().unwrap();
         let request = request(uri);
         let plan = probe(&client, &request, 0, 8).expect("il CDN accetta Range");

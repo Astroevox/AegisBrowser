@@ -6,16 +6,16 @@
 
 **A lean, private browser written in Rust, for Windows, Linux and macOS.**
 
-[![Release](https://img.shields.io/github/v/release/astroplanet04/AegisBrowser?style=flat-square&color=7c8cff&label=release)](https://github.com/astroplanet04/AegisBrowser/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/astroplanet04/AegisBrowser/ci.yml?branch=main&style=flat-square&label=windows)](https://github.com/astroplanet04/AegisBrowser/actions/workflows/ci.yml)
-[![Linux and macOS](https://img.shields.io/github/actions/workflow/status/astroplanet04/AegisBrowser/unix.yml?branch=main&style=flat-square&label=linux%20%26%20macos)](https://github.com/astroplanet04/AegisBrowser/actions/workflows/unix.yml)
-[![Downloads](https://img.shields.io/github/downloads/astroplanet04/AegisBrowser/total?style=flat-square&color=2ea043)](https://github.com/astroplanet04/AegisBrowser/releases)
+[![Release](https://img.shields.io/github/v/release/Astroevox/AegisBrowser?style=flat-square&color=7c8cff&label=release)](https://github.com/Astroevox/AegisBrowser/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/Astroevox/AegisBrowser/ci.yml?branch=main&style=flat-square&label=windows)](https://github.com/Astroevox/AegisBrowser/actions/workflows/ci.yml)
+[![Linux and macOS](https://img.shields.io/github/actions/workflow/status/Astroevox/AegisBrowser/unix.yml?branch=main&style=flat-square&label=linux%20%26%20macos)](https://github.com/Astroevox/AegisBrowser/actions/workflows/unix.yml)
+[![Downloads](https://img.shields.io/github/downloads/Astroevox/AegisBrowser/total?style=flat-square&color=2ea043)](https://github.com/Astroevox/AegisBrowser/releases)
 ![Rust](https://img.shields.io/badge/built%20with-Rust-dea584?style=flat-square)
 
-[![Windows](https://img.shields.io/badge/Windows-.exe-0078D6?style=for-the-badge)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-Setup.exe)
-[![Debian / Ubuntu](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-.deb-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-linux-amd64.deb)
-[![Linux](https://img.shields.io/badge/Linux-AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-linux-x86_64.AppImage)
-[![macOS](https://img.shields.io/badge/macOS-.dmg-A2AAAD?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-macos.dmg)
+[![Windows](https://img.shields.io/badge/Windows-.exe-0078D6?style=for-the-badge)](https://github.com/Astroevox/AegisBrowser/releases/latest/download/AegisBrowser-Setup.exe)
+[![Debian / Ubuntu](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-.deb-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/Astroevox/AegisBrowser/releases/latest/download/AegisBrowser-linux-amd64.deb)
+[![Linux](https://img.shields.io/badge/Linux-AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/Astroevox/AegisBrowser/releases/latest/download/AegisBrowser-linux-x86_64.AppImage)
+[![macOS](https://img.shields.io/badge/macOS-.dmg-A2AAAD?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Astroevox/AegisBrowser/releases/latest/download/AegisBrowser-macos.dmg)
 
 [Install](#-install) · [Features](#-features) · [Updates](#-updates) · [Linux and macOS](#-linux-and-macos) · [Architecture](ARCHITECTURE.md) · [License](#-license)
 
@@ -61,7 +61,7 @@ One click to update. Every package is checked against an **Ed25519 signature** b
 
 ## 📦 Install
 
-Pick the file for your system from the [latest release](https://github.com/astroplanet04/AegisBrowser/releases/latest), or use the buttons above.
+Pick the file for your system from the [latest release](https://github.com/Astroevox/AegisBrowser/releases/latest), or use the buttons above.
 
 | System | File | Requirements |
 | --- | --- | --- |
