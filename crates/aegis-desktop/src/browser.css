@@ -643,6 +643,10 @@ nav.loading::after {
 #statusIcon svg {
   --i: 16;
 }
+#statusIcon :is(img.favicon, .letter) {
+  width: 16px;
+  height: 16px;
+}
 #star,
 #speak,
 #translate,
@@ -980,6 +984,17 @@ h1 svg {
   color: var(--text);
   border-radius: var(--r-xs);
 }
+img.favicon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  border-radius: 3px;
+}
+.tile img.favicon {
+  width: 26px;
+  height: 26px;
+}
 .tile .letter {
   width: 26px;
   height: 26px;
@@ -1009,7 +1024,8 @@ h1 svg {
 .shortcut .edit svg {
   --i: 12;
 }
-#customize {
+#customize,
+#repo {
   position: absolute;
   right: 16px;
   bottom: 16px;
@@ -1020,6 +1036,21 @@ h1 svg {
 }
 #customize:hover {
   color: var(--text);
+}
+/* Alla sinistra di «Personalizza»: nero sul tema chiaro, bianco sullo scuro. */
+#repo {
+  right: 60px;
+  color: #000;
+}
+.dark #repo {
+  color: #fff;
+}
+#repo svg {
+  --i: 20;
+  opacity: 0.82;
+}
+#repo:hover svg {
+  opacity: 1;
 }
 /* Sul paesaggio i testi hanno un colore fisso, scelto contro il cielo. */
 #start:not(.plain, .custom)
@@ -1033,7 +1064,7 @@ h1 svg {
   color: #fff;
   text-shadow: 0 1px 6px #000a;
 }
-#start:not(.plain) #customize {
+#start:not(.plain) :is(#customize, #repo) {
   background: var(--surface);
 }
 
@@ -1924,6 +1955,10 @@ footer {
     bottom: 9px;
     right: 12px;
   }
+  #repo {
+    bottom: 9px;
+    right: 52px;
+  }
 }
 @media (max-height: 115px) {
   #start,
@@ -1951,5 +1986,68 @@ footer {
   }
   #provider span {
     display: none;
+  }
+}
+
+/* ---------------------------------------------- menu a tendina di Aegis --- */
+.picker {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 140px;
+  padding: 5px;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow);
+  font: 400 var(--fs-md) var(--font);
+  color: var(--text);
+  animation: pickerIn 0.12s ease-out;
+}
+@keyframes pickerIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.pickerRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.pickerRow svg {
+  --i: 15;
+  flex: none;
+  color: var(--link);
+  visibility: hidden;
+}
+.pickerRow[aria-selected='true'] {
+  color: var(--link);
+  font-weight: 600;
+}
+.pickerRow[aria-selected='true'] svg {
+  visibility: visible;
+}
+.pickerRow.active {
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.pickerRow.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .picker {
+    animation: none;
   }
 }

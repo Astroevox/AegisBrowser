@@ -15,6 +15,7 @@ $('#star').removeAttribute('aria-label')
 $('#star').onclick = favorite
 $('#bookmarks').onclick = () => library('saved')
 $('#customize').onclick = () => library('settings')
+$('#repo').onclick = () => add('https://github.com/astroplanet04/AegisBrowser')
 $('#location').onsubmit = (e) => {
   e.preventDefault()
   go(addr.value)
@@ -31,7 +32,6 @@ addr.onblur = () => {
   addr.setCustomValidity('')
   $('#suggestions').replaceChildren()
 }
-for (let field of [q, addr]) field.oninput = () => suggest(field)
 let lastPress = 0
 $('#space').onmousedown = (e) => {
   if (e.button) return

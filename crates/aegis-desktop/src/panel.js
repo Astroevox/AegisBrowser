@@ -11,6 +11,20 @@ function usePackageIcon(button, src) {
   img.src = src
   button.querySelector('svg')?.replaceWith(img)
 }
+// Icona di un sito: immagine vera, logo disegnato o iniziale. Serve anche ai
+// pannelli sopra la pagina, che non vedono la cache della barra.
+function markElement(m) {
+  if (
+    typeof m?.image === 'string' &&
+    /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(m.image)
+  ) {
+    const img = elem('img', 'favicon')
+    img.alt = ''
+    img.src = m.image
+    return img
+  }
+  return m?.mark ? icon(m.mark) : elem('i', 'letter', m?.letter || '?')
+}
 function renderPanel(root, data, emit) {
   root.dataset.panel = data.type
   root.removeAttribute('role')
@@ -47,6 +61,90 @@ function renderPanel(root, data, emit) {
     if (r.hint) b.append(elem('kbd', '', r.hint))
     b.disabled = r.disabled
     root.append(b)
+  }
+  if (data.type === 'omnibox') {
+    root.setAttribute('role', 'listbox')
+    root.setAttribute('aria-label', 'Suggerimenti')
+    // Parti uguali al testo scritto in grassetto, il resto normale.
+    const marked = (text, term, rest = false) => {
+      const out = elem('span')
+      const lower = text.toLowerCase()
+      const t = term.toLowerCase()
+      if (rest) {
+        // Ricerca già fatta: in grassetto ciò che si aggiunge allo scritto.
+        const cut = lower.startsWith(t) ? t.length : 0
+        out.append(text.slice(0, cut), elem('b', '', text.slice(cut)))
+        return out
+      }
+      let at = 0
+      while (t) {
+        const i = lower.indexOf(t, at)
+        if (i < 0) break
+        out.append(text.slice(at, i), elem('b', '', text.slice(i, i + t.length)))
+        at = i + t.length
+      }
+      out.append(text.slice(at))
+      return out
+    }
+    root.syncOmnibox = (d) => {
+      root.replaceChildren()
+      for (const [i, r] of d.rows.entries()) {
+        const row = elem('div', 'omniRow')
+        row.dataset.kind = r.kind
+        row.setAttribute('role', 'option')
+        row.setAttribute('aria-selected', String(i === d.selected))
+        row.classList.toggle('selected', i === d.selected)
+        const symbol = elem('span', 'omniIcon')
+        symbol.append(
+          r.kind === 'search'
+            ? icon('search')
+            : r.kind === 'past'
+              ? icon('history')
+              : markElement(r),
+        )
+        const text = elem('span', 'omniText')
+        if (r.kind === 'search') {
+          text.append(
+            elem('span', 'omniTitle', r.title),
+            elem('span', 'omniHint', ' - Ricerca ' + r.engine),
+          )
+        } else if (r.kind === 'past') {
+          text.append(marked(r.title, d.term, true))
+          text.firstChild.className = 'omniTitle'
+        } else {
+          const title = marked(r.title, d.term)
+          title.className = 'omniTitle'
+          text.append(title)
+          if (r.shown && r.shown !== r.title) {
+            const url = marked(r.shown, d.term)
+            url.className = 'omniUrl'
+            text.append(elem('span', 'omniHint', ' - '), url)
+          }
+        }
+        row.append(symbol, text)
+        row.title = r.shown || r.title
+        // Alla pressione: il focus resta nel campo e la scelta arriva prima del blur.
+        row.onpointerdown = (e) => {
+          if (e.button) return
+          e.preventDefault()
+          emit(r.id)
+        }
+        if (Number.isInteger(r.remove)) {
+          const x = btn('Rimuovi dai suggerimenti', 'close', null)
+          x.className = 'omniRemove'
+          x.tabIndex = -1
+          x.onpointerdown = (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            emit(r.remove)
+          }
+          row.append(x)
+        }
+        root.append(row)
+      }
+    }
+    root.syncOmnibox(data.extra)
+    return
   }
   if (data.type === 'preview') {
     const card = elem('div', 'previewCard')

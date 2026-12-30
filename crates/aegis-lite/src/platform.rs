@@ -25,7 +25,14 @@ pub fn relayout() {
 mod system {
     use super::*;
     use gtk::prelude::*;
-    use std::{cell::RefCell, ffi::CString, path::Path, ptr};
+    use std::{
+        cell::{Cell, RefCell},
+        ffi::CString,
+        path::{Path, PathBuf},
+        ptr,
+        rc::Rc,
+        time::{Duration, Instant},
+    };
     use webkit2gtk::{
         WebViewExt as _,
         glib::{self, translate::ToGlibPtr},
@@ -68,6 +75,38 @@ mod system {
             .with(|slot| slot.borrow().clone())
             .ok_or(wry::Error::UnsupportedWindowHandle)?;
         builder.build_gtk(&fixed)
+    }
+
+    /// Avanzamento vero dei download: byte ricevuti e totale annunciato dal
+    /// server. I gestori valgono per tutto il contesto: si chiama una volta.
+    pub fn watch_downloads(view: &WebView, report: impl Fn(PathBuf, u64, u64) + 'static) {
+        use webkit2gtk::{DownloadExt, URIResponseExt, WebContextExt};
+        let Some(context) = view.webview().context() else {
+            return;
+        };
+        let report = Rc::new(report);
+        context.connect_download_started(move |_, download| {
+            let report = report.clone();
+            let last = Cell::new(None::<Instant>);
+            download.connect_received_data(move |download, _| {
+                // Al massimo due aggiornamenti al secondo per download.
+                if last
+                    .get()
+                    .is_some_and(|t| t.elapsed() < Duration::from_millis(450))
+                {
+                    return;
+                }
+                last.set(Some(Instant::now()));
+                let Some(uri) = download.destination() else {
+                    return;
+                };
+                let Ok((path, _)) = glib::filename_from_uri(&uri) else {
+                    return;
+                };
+                let total = download.response().map_or(0, |r| r.content_length());
+                report(path, download.received_data_length(), total);
+            });
+        });
     }
 
     /// Applica alla vista le regole già compilate, e quelle che arriveranno.

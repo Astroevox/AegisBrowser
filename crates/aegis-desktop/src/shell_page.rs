@@ -24,6 +24,8 @@ pub fn shell(mode: &str) -> String {
         )
         .replace("__TABS__", include_str!("tabs.js"))
         .replace("__MENU__", include_str!("menu.js"))
+        .replace("__PICKER__", include_str!("picker.js"))
+        .replace("__OMNIBOX__", include_str!("omnibox.js"))
         .replace("__SESSION__", include_str!("session.js"))
         .replace("__TRANSFER__", include_str!("transfer.js"))
         .replace("__ADDONS__", include_str!("addons.js"))

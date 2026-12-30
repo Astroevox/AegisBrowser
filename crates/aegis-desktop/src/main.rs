@@ -66,6 +66,8 @@ pub(crate) enum Msg {
     StyleCheck(u64, Option<u16>),
     OpenTab(u64, String),
     RequestContext(u64),
+    /// Link lasciato sul bordo della finestra: va aperto in una finestra nuova.
+    DragOut(u64, String),
     StoreChanged(u64),
     /// Filtri estetici: la scheda li chiede, con le classi e gli id che contiene.
     Cosmetic(u64, Option<String>),

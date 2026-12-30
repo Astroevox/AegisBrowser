@@ -28,6 +28,8 @@ for (let f of [
   'library',
   'tabs',
   'menu',
+  'picker',
+  'omnibox',
   'session',
   'transfer',
   'engine',

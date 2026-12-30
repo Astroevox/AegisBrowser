@@ -353,7 +353,7 @@ impl App {
         self.applied();
     }
 
-    fn new_window(&mut self, mode: Mode, value: &str) {
+    pub(crate) fn new_window(&mut self, mode: Mode, value: &str) {
         let url = external(value);
         if !self.qa.active && session_mode::spawn(mode, url.as_deref(), &self.place.id).is_err() {
             self.script("inform('Nuova finestra','Impossibile aprire un’altra finestra.')");

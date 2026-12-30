@@ -9,6 +9,14 @@ __ICONS__
 __PANEL__
 const model = __DATA__, check = __CHECK__
 document.body.classList.toggle('dark', model.dark)
+// Stesso aspetto della barra: accento scelto, nero pieno, finestra privata.
+const look = model.theme || {}
+document.body.classList.toggle('oled', !!look.oled)
+document.body.classList.toggle('private', !!look.private)
+if (/^#[0-9a-f]{6}$/i.test(look.accent || '')) {
+  document.body.style.setProperty('--accent', look.accent)
+  document.body.style.setProperty('--tint', look.accent + '33')
+}
 let sent = false
 function emit(index) {
   if (sent) return

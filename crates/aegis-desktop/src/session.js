@@ -118,25 +118,6 @@ function restoreClosed(items) {
 function reopen() {
   if (closed.length) restoreClosed([closed.at(-1)])
 }
-function suggest(field) {
-  field.setCustomValidity('')
-  const term = field.value.trim().toLowerCase(),
-    list = $('#suggestions')
-  list.replaceChildren()
-  if (!term || !$('#suggestFlag').checked) return
-  const found = new Set()
-  for (const x of [...pages, ...saved, ...recent, ...shortcuts]) {
-    if (
-      !web(x.url) ||
-      found.has(x.url) ||
-      !(x.title + ' ' + x.url).toLowerCase().includes(term)
-    )
-      continue
-    found.add(x.url)
-    list.append(new Option(x.title, x.url))
-    if (found.size === 7) break
-  }
-}
 $('#restoreFlag').checked =
   !aegisMode && read('restoreFlag', false) === true
 $('#restoreFlag').onchange = toggleRestore

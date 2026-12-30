@@ -20,14 +20,31 @@
     check(normalizeAddress('a b').endsWith('a%20b'), 'query')
     check(normalizeAddress('example.org') === 'https://example.org/', 'domain')
     check(!read('session', null), 'default session off')
+    addr.focus()
     addr.value = 'wiki'
-    suggest(addr)
+    addr.setSelectionRange(4, 4)
+    addr.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'i' }))
     check(
-      $('#suggestions option')?.value === 'https://it.wikipedia.org/',
+      addr.value === 'wiki' &&
+        $('#sheet .omniRow.selected .omniUrl')?.textContent === 'it.wikipedia.org',
       'local results',
     )
+    check(
+      $('#sheet .omniRow[data-kind="search"]')?.textContent.includes('wiki - Ricerca'),
+      'search suggestion',
+    )
+    addr.value = 'git'
+    addr.setSelectionRange(3, 3)
+    addr.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 't' }))
+    check(
+      addr.value === 'github.com' &&
+        addr.selectionStart === 3 &&
+        addr.selectionEnd === 10,
+      'inline completion',
+    )
+    omnibox.close()
     addr.value = ''
-    suggest(addr)
+    addr.blur()
     let a = id
     add()
     let b = id

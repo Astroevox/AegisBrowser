@@ -20,6 +20,11 @@ function panelReady(token) {
 function panelResult(token, index, input) {
   if (menuActive?.token !== token) return
   const fn = menuActive.actions[index]
+  // Suggerimenti: la X toglie una riga e l'elenco resta aperto.
+  if (menuActive.type === 'omnibox' && menuActive.keep?.includes(index)) {
+    if (fn) fn()
+    return
+  }
   if (menuActive.type === 'addons' && menuActive.keep?.includes(index) && fn) {
     fn()
     const state = addonState()
@@ -29,6 +34,17 @@ function panelResult(token, index, input) {
   }
   dismiss()
   if (fn) fn(input)
+}
+// Accento, nero pieno e finestra privata: i pannelli sopra la pagina sono
+// documenti separati e devono ricevere lo stesso aspetto della barra.
+function panelTheme() {
+  const body = document.body
+  const accent = body.style.getPropertyValue('--accent').trim()
+  return {
+    accent: /^#[0-9a-f]{6}$/i.test(accent) ? accent : '',
+    oled: body.classList.contains('oled'),
+    private: body.classList.contains('private'),
+  }
 }
 function panel(type, point) {
   const items = [],
@@ -59,7 +75,7 @@ function panel(type, point) {
       if (again && type !== 'tab') return
     }
     const token = ++menuSerial,
-      external = !!(current().url || current().loading)
+      external = !!(current()?.url || current()?.loading)
     menuActive = {
       token,
       type,
@@ -71,7 +87,9 @@ function panel(type, point) {
     }
     $('#addons').setAttribute('aria-expanded', String(type === 'addons'))
     const width =
-      type === 'downloads'
+      type === 'omnibox'
+        ? Math.min(point.width, innerWidth - 10)
+        : type === 'downloads'
         ? Math.min(358, innerWidth - 12)
         : type === 'search'
           ? 390
@@ -91,7 +109,7 @@ function panel(type, point) {
     const height =
       type === 'addons'
         ? 441
-        : ['languages', 'utility', 'downloads', 'passwords'].includes(type)
+        : ['languages', 'utility', 'downloads', 'passwords', 'omnibox'].includes(type)
           ? point.height
           : type === 'search'
             ? Math.min(426, 65 + 50 * items.length)
@@ -116,10 +134,13 @@ function panel(type, point) {
       width,
       height,
       dark: document.body.classList.contains('dark'),
+      theme: panelTheme(),
       passive: menuActive.passive,
       extra: point?.extra,
       keep:
-        type === 'addons'
+        type === 'omnibox'
+          ? point.keep || []
+          : type === 'addons'
           ? items.flatMap((r) =>
               Number.isInteger(r.pin)
                 ? r.action

@@ -65,6 +65,10 @@ pub(crate) enum Msg {
     Memo(u64, String),
     SuspendReady(u64, u8),
     Download(u64, PathBuf, DownloadState),
+    /// Byte ricevuti e totale previsto (0 se il server non lo dice).
+    Progress(PathBuf, u64, u64),
+    /// Link lasciato sul bordo della finestra: va aperto in una finestra nuova.
+    DragOut(u64, String),
     Update(update::Event),
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Script(String),
@@ -190,6 +194,9 @@ struct App {
     sources: Vec<bookmarks::Source>,
     downloads: Rc<RefCell<DownloadQueue>>,
     downloads_hooked: bool,
+    /// Download in corso osservati leggendo la dimensione del file.
+    #[cfg(not(target_os = "linux"))]
+    polls: HashMap<u64, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     updater: update::Updater,
     passwords: passwords::Passwords,
     run: u64,
@@ -219,12 +226,19 @@ impl App {
                         .any(|p| s.starts_with(p))
             })
             .with_initialization_script(include_str!("keys.js"))
+            .with_initialization_script(include_str!("../../aegis-desktop/src/drag_out.js"))
             .with_initialization_script(passwords::page_script())
             .with_ipc_handler(move |request| {
                 if let Some(event) =
                     passwords::message(id, &gate, request.body(), &request.uri().to_string())
                 {
                     let _ = keys.send_event(Msg::Passwords(event));
+                    return;
+                }
+                if let Some(url) = request.body().strip_prefix("dragOut:") {
+                    if allowed(url) {
+                        let _ = keys.send_event(Msg::DragOut(id, url.to_owned()));
+                    }
                     return;
                 }
                 // I siti possono scrivere qui: si accettano solo scorciatoie innocue.
@@ -280,7 +294,8 @@ impl App {
                 NewWindowResponse::Deny
             });
         // Su Linux i gestori valgono per tutto il contesto: si registrano una volta.
-        if !cfg!(target_os = "linux") || !self.downloads_hooked {
+        let hook = !cfg!(target_os = "linux") || !self.downloads_hooked;
+        if hook {
             self.downloads_hooked = true;
             let started = self.downloads.clone();
             let finished = self.downloads.clone();
@@ -312,7 +327,52 @@ impl App {
         }
         let view = platform::attach(builder, &self.win)?;
         platform::filter_view(&view);
+        #[cfg(target_os = "linux")]
+        if hook {
+            let proxy = self.proxy.clone();
+            platform::watch_downloads(&view, move |path, received, total| {
+                let _ = proxy.send_event(Msg::Progress(path, received, total));
+            });
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = hook;
         Ok(view)
+    }
+
+    /// Dove il motore non dà l'avanzamento, lo si legge dalla dimensione del
+    /// file mentre cresce. Il totale resta sconosciuto.
+    #[cfg(not(target_os = "linux"))]
+    fn poll_download(&mut self, key: u64, path: &Path, state: DownloadState) {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        if state != DownloadState::Running {
+            if let Some(stop) = self.polls.remove(&key) {
+                stop.store(true, Ordering::Relaxed);
+            }
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.polls.insert(key, stop.clone());
+        let proxy = self.proxy.clone();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            let mut last = u64::MAX;
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+                if size != last && !stop.load(Ordering::Relaxed) {
+                    last = size;
+                    if proxy
+                        .send_event(Msg::Progress(path.clone(), size, 0))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        });
     }
 
     fn layout(&mut self) {
@@ -688,7 +748,17 @@ impl App {
             }
             Msg::PanelReady(token) => self.script(&format!("panelReady({token})")),
             Msg::Panel(token, index) => {
-                if self.panel.as_ref().is_some_and(|p| p.token == token) {
+                // La X di un suggerimento lascia aperto l'elenco.
+                if self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.token == token && p.omnibox && p.keep.contains(&index))
+                {
+                    let _ = self.ui.focus();
+                    self.script(&format!(
+                        "omnibox.keepTyping();panelResult({token},{index})"
+                    ));
+                } else if self.panel.as_ref().is_some_and(|p| p.token == token) {
                     self.panel = None;
                     self.script(&format!("panelResult({token},{index})"));
                 }
@@ -714,6 +784,8 @@ impl App {
             }
             Msg::Download(key, path, state) => {
                 let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+                #[cfg(not(target_os = "linux"))]
+                self.poll_download(key, &path, state);
                 self.script(&format!(
                     "downloadEvent({})",
                     json!({
@@ -721,6 +793,24 @@ impl App {
                         "path": path.to_string_lossy(), "state": state,
                         // WebKit comunica il percorso finale, non la dimensione prevista.
                         "received": size, "total": if state == DownloadState::Done { size } else { 0 },
+                    })
+                ));
+            }
+            Msg::DragOut(source, url) => {
+                if self.views.contains_key(&source) && pointer_at_edge(&self.win) {
+                    self.spawn(self.mode == Mode::Private, &url);
+                }
+            }
+            Msg::Progress(path, received, total) => {
+                let Some(&key) = self.downloads.borrow().active.get(&path) else {
+                    return;
+                };
+                self.script(&format!(
+                    "downloadEvent({})",
+                    json!({
+                        "run": self.run, "key": key, "name": file_name(&path),
+                        "path": path.to_string_lossy(), "state": DownloadState::Running,
+                        "received": received, "total": total,
                     })
                 ));
             }
@@ -748,6 +838,23 @@ impl App {
             }
         }
     }
+}
+
+/// Vero se il puntatore è sul bordo della finestra o fuori da essa.
+fn pointer_at_edge(win: &Window) -> bool {
+    let (Ok(cursor), Ok(origin)) = (win.cursor_position(), win.outer_position()) else {
+        return false;
+    };
+    let size = win.outer_size();
+    let margin = 20.0 * win.scale_factor();
+    let (x, y) = (
+        cursor.x - f64::from(origin.x),
+        cursor.y - f64::from(origin.y),
+    );
+    x < margin
+        || y < margin
+        || x > f64::from(size.width) - margin
+        || y > f64::from(size.height) - margin
 }
 
 fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
@@ -823,6 +930,8 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         sources: Vec::new(),
         downloads: Rc::default(),
         downloads_hooked: false,
+        #[cfg(not(target_os = "linux"))]
+        polls: HashMap::new(),
         updater: update::Updater::new(mode == Mode::Primary)?,
         run: SystemTime::now()
             .duration_since(UNIX_EPOCH)

@@ -23,7 +23,7 @@
 <button id="home" title="Pagina iniziale" data-icon="home"></button>
 <form id="location" autocomplete="off">
 <span id="statusIcon" data-icon="search"></span>
-<input id="addr" list="suggestions" aria-label="Indirizzo" placeholder="Indirizzo o ricerca" spellcheck="false">
+<input id="addr" aria-label="Indirizzo" placeholder="Indirizzo o ricerca" spellcheck="false">
 <button type="button" id="chromeStore" title="Installazione dal Chrome Web Store" hidden>Store</button>
 <button id="readPage" type="button" aria-haspopup="dialog" aria-label="Lettura DSA" title="Lettura DSA" hidden>Aa</button>
 <button id="translate" type="button" aria-haspopup="dialog" title="Traduci pagina" data-icon="translate" hidden><span></span></button>
@@ -55,12 +55,13 @@
 <h1><span data-icon="logo"></span>Aegis</h1>
 <form id="search" autocomplete="off">
 <label id="provider" title="Cambia motore di ricerca"><span data-icon="search"></span><span data-icon="down"></span><select id="quickEngine" aria-label="Motore di ricerca della nuova scheda"></select></label>
-<input id="q" list="suggestions" aria-label="Cerca sul web" spellcheck="false">
+<input id="q" aria-label="Cerca sul web" spellcheck="false">
 <button title="Cerca" data-icon="right"></button>
 </form>
 <div id="links"></div>
 <p id="blockedTotal"></p>
 </div>
+<button id="repo" data-icon="octocat" title="AegisBrowser su GitHub" aria-label="AegisBrowser su GitHub"></button>
 <button id="customize" data-icon="sliders" title="Personalizza nuova scheda" aria-label="Personalizza nuova scheda"></button>
 </main>
 <section id="library" hidden>
@@ -345,6 +346,8 @@ __SCENE__
 __LIBRARY__
 __TABS__
 __MENU__
+__PICKER__
+__OMNIBOX__
 __SESSION__
 __TRANSFER__
 __ENGINE__

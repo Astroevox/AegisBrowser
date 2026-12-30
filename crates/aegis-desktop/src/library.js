@@ -95,11 +95,57 @@ let saved = storedList('saved', []),
 let engine = read('engine', 'DuckDuckGo')
 if (typeof engine !== 'string' || !Object.hasOwn(engines, engine))
   engine = 'DuckDuckGo'
-function siteIcon(u) {
-  if (!web(u)) return icon('logo')
+// Icone vere dei siti, per dominio, ricevute dal motore quando una pagina le
+// mostra. La finestra privata le tiene solo in memoria.
+const iconLimit = 250
+let siteIcons = aegisMode === 'private' ? {} : read('icons', {})
+if (!siteIcons || typeof siteIcons !== 'object' || Array.isArray(siteIcons))
+  siteIcons = {}
+function hostKey(u) {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+function faviconData(u) {
+  const data = web(u) ? siteIcons[hostKey(u)] : null
+  return typeof data === 'string' &&
+    /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data)
+    ? data
+    : null
+}
+function siteFavicon(tabId, data) {
+  const p = pages.find((x) => x.id === tabId)
+  const key = p && web(p.url) ? hostKey(p.url) : ''
+  if (!key) return
+  const valid =
+    typeof data === 'string' &&
+    data.length <= 24000 &&
+    /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data)
+  if (valid ? siteIcons[key] === data : !siteIcons[key]) return
+  // L'ultima icona vista va in fondo: si scartano le più vecchie.
+  delete siteIcons[key]
+  if (valid) siteIcons[key] = data
+  const keys = Object.keys(siteIcons)
+  while (keys.length > iconLimit) delete siteIcons[keys.shift()]
+  if (aegisMode !== 'private')
+    try {
+      localStorage.setItem('aegis.icons', JSON.stringify(siteIcons))
+    } catch {
+      // Spazio finito: meglio perdere le icone che gli altri dati.
+      siteIcons = {}
+      localStorage.removeItem('aegis.icons')
+    }
+  draw()
+}
+// I loghi disegnati a mano restano per i siti famosi: a grandezza di
+// riquadro sono più nitidi di un'icona di 16 px.
+function siteMark(u) {
+  if (!web(u)) return { mark: 'logo' }
   const site = new URL(u),
     domain = site.hostname.replace(/^www\./, '') || site.hostname
-  let mark =
+  const mark =
     domain === 'google.com'
       ? site.pathname.startsWith('/maps')
         ? 'Maps'
@@ -111,7 +157,12 @@ function siteIcon(u) {
           : domain === 'wikipedia.org' || domain.endsWith('.wikipedia.org')
             ? 'Wikipedia'
             : null
-  return mark ? icon(mark) : elem('i', 'letter', domain[0].toUpperCase())
+  if (mark) return { mark }
+  const image = faviconData(u)
+  return image ? { image } : { letter: domain[0].toUpperCase() }
+}
+function siteIcon(u) {
+  return markElement(siteMark(u))
 }
 function syncPrefs() {
   document.querySelector('#suggestions').replaceChildren()

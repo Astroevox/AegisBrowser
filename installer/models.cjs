@@ -299,7 +299,10 @@ module.exports = (suite) => {
               'Suggerimenti locali',
               title + ' · ' + domain + ' · ' + source + ' · ' + query,
               query === 'nessuna' ? [] : [[title, hit.url]],
-              [...$('#suggestions').options].map((o) => [o.text, o.value]),
+              omnibox
+                .rows()
+                .filter((r) => r.kind === 'site')
+                .map((r) => [r.title, r.url]),
             )
           }
   }

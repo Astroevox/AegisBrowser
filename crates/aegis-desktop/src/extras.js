@@ -142,17 +142,16 @@ function downloadPercent(x) {
 // Fasi senza percentuale utile: la barra scorre invece di restare vuota.
 function downloadBar(x) {
   const phase = downloadPhase(x)
-  return phase === 'preparing' || phase === 'waiting'
-    ? null
-    : downloadPercent(x)
+  return phase === 'starting' ? null : downloadPercent(x)
 }
 function downloadPhase(x) {
   if (x.state !== 'running') return x.state
   const pace = downloadPace.get(x.id)
   const still = pace ? Date.now() - pace.moved : 0
   if (x.total > 0 && x.received >= x.total) return 'finishing'
-  if (!(x.received > 0)) return still > 6000 ? 'waiting' : 'preparing'
-  return still > 3000 ? 'stalled' : 'receiving'
+  // Prima del primo byte non c'è attesa da segnalare: il download sta partendo.
+  if (!(x.received > 0)) return 'starting'
+  return still > 5000 ? 'stalled' : 'receiving'
 }
 function downloadTime(seconds) {
   if (!isFinite(seconds) || seconds <= 0) return ''
@@ -192,15 +191,15 @@ function downloadStatus(x, full = false) {
   if (x.state === 'cancelled') return 'Annullato'
   const phase = downloadPhase(x)
   if (phase === 'finishing') return 'Completamento…'
-  if (phase === 'preparing') return 'Preparazione…'
-  if (phase === 'waiting') return 'In attesa del server…'
+  if (phase === 'starting')
+    return x.total > 0 ? '0% di ' + downloadSize(x.total) : 'Avvio…'
   const amount =
     x.total > 0
       ? full
         ? downloadSize(x.received) + ' di ' + downloadSize(x.total)
         : downloadPercent(x) + '% di ' + downloadSize(x.total)
       : downloadSize(x.received)
-  if (phase === 'stalled') return amount + ' · In attesa del server…'
+  if (phase === 'stalled') return amount + ' · Connessione lenta…'
   const speed = downloadPace.get(x.id)?.speed || 0
   const parts = [amount]
   if (speed > 0) {

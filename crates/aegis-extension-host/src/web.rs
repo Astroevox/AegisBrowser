@@ -511,25 +511,7 @@ pub fn capture(view: &WebView, done: impl FnOnce(Vec<u8>) + 'static) -> Result<(
     let output = stream.clone();
     let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
         if result.is_ok() {
-            let mut bytes = Vec::new();
-            let mut chunk = [0u8; 65536];
-            // SAFETY: lettura in un buffer locale della dimensione dichiarata.
-            unsafe {
-                output.Seek(0, STREAM_SEEK_SET, None)?;
-                while bytes.len() < 16 * 1024 * 1024 {
-                    let mut read = 0u32;
-                    let status = output.Read(
-                        chunk.as_mut_ptr().cast(),
-                        chunk.len() as u32,
-                        Some(&mut read),
-                    );
-                    if status.is_err() || read == 0 {
-                        break;
-                    }
-                    bytes.extend_from_slice(&chunk[..read as usize]);
-                }
-            }
-            done(bytes);
+            done(read_stream(&output, 16 * 1024 * 1024)?);
         }
         Ok(())
     }));
@@ -540,5 +522,60 @@ pub fn capture(view: &WebView, done: impl FnOnce(Vec<u8>) + 'static) -> Result<(
             &stream,
             &handler,
         )
+    }
+}
+
+/// Tutto il flusso dall'inizio, fino a `limit` byte.
+fn read_stream(stream: &IStream, limit: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 65536];
+    // SAFETY: lettura in un buffer locale della dimensione dichiarata.
+    unsafe {
+        stream.Seek(0, STREAM_SEEK_SET, None)?;
+        while bytes.len() < limit {
+            let mut read = 0u32;
+            let status = stream.Read(
+                chunk.as_mut_ptr().cast(),
+                chunk.len() as u32,
+                Some(&mut read),
+            );
+            if status.is_err() || read == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..read as usize]);
+        }
+    }
+    Ok(bytes)
+}
+
+/// Icona del sito in PNG ogni volta che la pagina la cambia; vuota se non ce l'ha.
+pub fn on_favicon(view: &WebView, changed: impl Fn(Vec<u8>) + 'static) -> Result<()> {
+    let changed = Rc::new(changed);
+    let handler = FaviconChangedEventHandler::create(Box::new(move |sender, _| {
+        let Some(webview) = sender else {
+            return Ok(());
+        };
+        let done = changed.clone();
+        let reply = GetFaviconCompletedHandler::create(Box::new(move |result, stream| {
+            let bytes = match (result, stream) {
+                (Ok(()), Some(stream)) => read_stream(&stream, 256 * 1024).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            done(bytes);
+            Ok(())
+        }));
+        // SAFETY: il controllo appartiene a questo thread e trattiene il gestore.
+        unsafe {
+            webview
+                .cast::<ICoreWebView2_15>()?
+                .GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &reply)
+        }
+    }));
+    let mut token = 0;
+    // SAFETY: il controllo possiede il gestore.
+    unsafe {
+        view.webview()
+            .cast::<ICoreWebView2_15>()?
+            .add_FaviconChanged(&handler, &mut token)
     }
 }

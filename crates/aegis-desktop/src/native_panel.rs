@@ -11,6 +11,10 @@ pub struct Panel {
     pub token: u64,
     pub addons: bool,
     pub downloads: bool,
+    /// Suggerimenti della barra: si aggiornano e cambiano altezza a ogni tasto.
+    pub omnibox: bool,
+    /// Posizione e larghezza in pixel logici, per cambiare solo l'altezza.
+    place: (f64, f64, f64),
     pub keep: Vec<i32>,
     pub _view: WebView,
 }
@@ -24,6 +28,15 @@ impl Panel {
                 "syncDownloads"
             } else if self.addons {
                 "syncAddons"
+            } else if self.omnibox {
+                if let Some(height) = model["state"]["height"].as_f64() {
+                    let (left, top, width) = self.place;
+                    let _ = self._view.set_bounds(Rect {
+                        position: LogicalPosition::new(left, top).into(),
+                        size: LogicalSize::new(width, height.clamp(40., 450.)).into(),
+                    });
+                }
+                "syncOmnibox"
             } else {
                 return;
             };
@@ -83,7 +96,10 @@ pub fn open(
     let mut model: Value = serde_json::from_str(raw).ok()?;
     let token = model["token"].as_u64()?;
     let size = win.inner_size().to_logical::<f64>(win.scale_factor());
-    let width = model["width"].as_f64()?.clamp(240., 390.).min(size.width);
+    let omnibox = model["type"] == "omnibox";
+    // I suggerimenti sono larghi quanto la barra degli indirizzi.
+    let widest = if omnibox { size.width } else { 390. };
+    let width = model["width"].as_f64()?.clamp(240., widest).min(size.width);
     let addons = model["type"] == "addons";
     let downloads = model["type"] == "downloads";
     let keep: Vec<i32> = serde_json::from_value(model["keep"].clone()).unwrap_or_default();
@@ -148,6 +164,8 @@ pub fn open(
         token,
         addons,
         downloads,
+        omnibox,
+        place: (left, top, width),
         keep,
         _view: view,
     })

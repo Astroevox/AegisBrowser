@@ -400,6 +400,16 @@ impl App {
                     ));
                 }
             }
+            Msg::DragOut(source, url) => {
+                if self.views.contains_key(&source) && crate::page::pointer_at_edge(&self.win) {
+                    let mode = if self.session == Mode::Private {
+                        Mode::Private
+                    } else {
+                        Mode::Window
+                    };
+                    self.new_window(mode, &url);
+                }
+            }
             Msg::RequestContext(source) => {
                 if let Some(view) = self
                     .views
@@ -535,6 +545,14 @@ impl App {
         };
         if panel.addons && panel.keep.contains(&index) {
             self.script(&format!("panelResult({token},{index})"));
+            return;
+        }
+        // La X di un suggerimento: l'elenco resta e si continua a scrivere.
+        if panel.omnibox && panel.keep.contains(&index) {
+            let _ = self.ui.focus();
+            self.script(&format!(
+                "omnibox.keepTyping();panelResult({token},{index})"
+            ));
             return;
         }
         if Qa::panel(self, token, index) {

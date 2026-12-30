@@ -50,6 +50,7 @@ pub fn new_page(
         .with_bounds(page_rect(win, &Layout::default(), Slot::Whole))
         .with_navigation_handler(|s| allowed(&s))
         .with_initialization_script(include_str!("page_context.js"))
+        .with_initialization_script(include_str!("drag_out.js"))
         .with_initialization_script(passwords::page_script())
         .with_ipc_handler(move |req| {
             if let Some(token) = req
@@ -58,6 +59,12 @@ pub fn new_page(
                 .and_then(|s| s.parse::<u64>().ok())
             {
                 let _ = menu_proxy.send_event(Msg::ClosePopup(id, token));
+                return;
+            }
+            if let Some(url) = req.body().strip_prefix("dragOut:") {
+                if allowed(url) {
+                    let _ = menu_proxy.send_event(Msg::DragOut(id, url.to_owned()));
+                }
                 return;
             }
             if let Some(names) = req.body().strip_prefix("cosmetic") {
@@ -139,6 +146,21 @@ pub fn new_page(
     // I filtri vanno attivati prima di caricare il sito.
     protect(&view, &handlers, blocker);
     view.load_url(url)?;
+    let icon = handlers.clone();
+    let _ = runtime::on_favicon(&view, move |png| {
+        // Le icone vere stanno sotto i 64 KB; oltre è un'immagine qualsiasi.
+        let data = (png.starts_with(b"\x89PNG") && png.len() <= 64 * 1024).then(|| {
+            use base64::Engine;
+            format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&png)
+            )
+        });
+        let _ = icon.send_event(Msg::PageUpdate(
+            id,
+            format!("siteFavicon({id},{})", serde_json::json!(data)),
+        ));
+    });
     let _ = runtime::on_fullscreen(&view, move |active| {
         let _ = fullscreen.send_event(Msg::Fullscreen(id, active));
     });
@@ -146,4 +168,40 @@ pub fn new_page(
         let _ = keys.send_event(Msg::Key(id, key));
     });
     Ok(view)
+}
+
+/// Vero se il puntatore è sul bordo della finestra o fuori da essa. Il margine
+/// copre anche i bordi invisibili di Windows quando la finestra è ingrandita.
+pub fn pointer_at_edge(win: &Window) -> bool {
+    let (Ok(cursor), Ok(origin)) = (win.cursor_position(), win.outer_position()) else {
+        return false;
+    };
+    let size = win.outer_size();
+    at_edge(
+        (cursor.x, cursor.y),
+        (origin.x.into(), origin.y.into()),
+        (size.width.into(), size.height.into()),
+        20.0 * win.scale_factor(),
+    )
+}
+
+fn at_edge(cursor: (f64, f64), origin: (f64, f64), size: (f64, f64), margin: f64) -> bool {
+    let (x, y) = (cursor.0 - origin.0, cursor.1 - origin.1);
+    x < margin || y < margin || x > size.0 - margin || y > size.1 - margin
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::at_edge;
+
+    #[test]
+    fn solo_bordo_o_fuori() {
+        let (o, s, m) = ((100.0, 100.0), (800.0, 600.0), 20.0);
+        assert!(!at_edge((500.0, 400.0), o, s, m));
+        assert!(at_edge((105.0, 400.0), o, s, m));
+        assert!(at_edge((50.0, 400.0), o, s, m));
+        assert!(at_edge((890.0, 400.0), o, s, m));
+        assert!(at_edge((500.0, 1000.0), o, s, m));
+        assert!(!at_edge((121.0, 121.0), o, s, m));
+    }
 }
