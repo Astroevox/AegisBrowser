@@ -346,6 +346,8 @@ impl App {
             let done = self.proxy.clone();
             builder = builder
                 .with_download_started_handler(move |_, path| {
+                    #[cfg(feature = "qa")]
+                    eprintln!("Aegis qa: destinazione {}", path.display());
                     let Some((key, target)) = started
                         .borrow_mut()
                         .start(&download_folder(), &file_name(path))

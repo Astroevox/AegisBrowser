@@ -112,6 +112,21 @@ mod system {
             .with(|slot| slot.borrow().clone())
             .ok_or(wry::Error::UnsupportedWindowHandle)?;
         let view = builder.build_gtk(&fixed)?;
+        #[cfg(feature = "qa")]
+        view.webview().connect_decide_policy(|_, decision, kind| {
+            use webkit2gtk::{
+                PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,
+            };
+            if kind == PolicyDecisionType::Response
+                && let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>()
+            {
+                eprintln!(
+                    "Aegis qa: risposta, tipo mostrabile {}",
+                    response.is_mime_type_supported()
+                );
+            }
+            false
+        });
         if COMPACT.load(Ordering::Relaxed) {
             use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt};
             if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
@@ -174,6 +189,8 @@ mod system {
         };
         let report = Rc::new(report);
         context.connect_download_started(move |_, download| {
+            #[cfg(feature = "qa")]
+            eprintln!("Aegis qa: download avviato da WebKit");
             // Finito o fallito: non si può più annullare.
             let forget = |download: &webkit2gtk::Download| {
                 if let Some(uri) = download.destination()
