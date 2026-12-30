@@ -360,7 +360,9 @@ impl App {
                     true
                 })
                 .with_download_completed_handler(move |_, target, ok| {
-                    if let Some((key, path)) = finished.borrow_mut().finish(target.as_deref()) {
+                    // Il prestito della coda finisce qui: sotto la si riprende.
+                    let ended = finished.borrow_mut().finish(target.as_deref());
+                    if let Some((key, path)) = ended {
                         let state = if ok {
                             DownloadState::Done
                         } else if finished.borrow_mut().cancelled.remove(&key) {
