@@ -189,7 +189,8 @@
         seen.push(item)
         event(item)
       }
-      go('https://speed.cloudflare.com/__down?bytes=1000000000')
+      // 335 MB a indirizzo fisso: WebKit non mostra un tar, lo scarica.
+      go('https://static.rust-lang.org/dist/rust-1.80.0-x86_64-unknown-linux-gnu.tar.gz')
       const running = await until(
         () => seen.find((x) => x.state === 'running' && x.received > 0),
         40,
@@ -205,6 +206,19 @@
         say({ download: stopped?.state || 'nessuna risposta' })
         check('download annullato', stopped?.state === 'cancelled')
       }
+      downloadEvent = event
+    } else if (document.body.classList.contains('os-macos')) {
+      // Su macOS il download non si annulla: deve arrivare in fondo.
+      const seen = []
+      const event = downloadEvent
+      downloadEvent = (item) => {
+        seen.push(item)
+        event(item)
+      }
+      go('https://static.rust-lang.org/rustup/archive/1.27.1/x86_64-apple-darwin/rustup-init')
+      const done = await until(() => seen.find((x) => x.state !== 'running'), 60)
+      say({ download: done || seen.slice(-3) })
+      check('download completato', done?.state === 'done' && done.received === 8370416)
       downloadEvent = event
     }
   } catch (error) {
