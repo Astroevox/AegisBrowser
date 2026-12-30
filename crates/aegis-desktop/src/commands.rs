@@ -420,7 +420,9 @@ impl App {
     }
 
     fn open_panel(&mut self, id: u64, value: &str) {
-        if self.current != id || !self.views.contains_key(&id) {
+        // Senza pagina il menu sta nella barra, ma un sito nel pannello laterale lo coprirebbe.
+        let side = self.side.is_some() && self.insets.right > 0. && !self.insets.cover;
+        if self.current != id || !(self.views.contains_key(&id) || side) {
             self.script("dismiss()");
             return;
         }

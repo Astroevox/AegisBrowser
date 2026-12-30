@@ -803,6 +803,8 @@ const studio = (() => {
       renderImporter()
     },
     sideFailed: closeSide,
+    // Un sito (non le note) è visibile nel pannello: è una vista sopra la barra.
+    sideShown: () => sideApp !== null && sideApp !== 'Note' && !cover,
     inSplit: (key) => !!split?.includes(key),
     showOverlay,
     relayout: sendLayout,

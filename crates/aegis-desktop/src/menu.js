@@ -75,7 +75,8 @@ function panel(type, point) {
       if (again && type !== 'tab') return
     }
     const token = ++menuSerial,
-      external = !!(current()?.url || current()?.loading)
+      // Anche su una scheda vuota: un sito nel pannello laterale coprirebbe il menu.
+      external = !!(current()?.url || current()?.loading || studio.sideShown())
     menuActive = {
       token,
       type,

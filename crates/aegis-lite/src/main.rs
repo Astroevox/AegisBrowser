@@ -725,7 +725,8 @@ impl App {
                 }
             }
             "panel" => {
-                if self.current == id && self.views.contains_key(&id) {
+                let side = self.side.is_some() && self.insets.right > 0. && !self.insets.cover;
+                if self.current == id && (self.views.contains_key(&id) || side) {
                     self.panel = native_panel::open(
                         &self.win,
                         &mut self.ui_ctx,
