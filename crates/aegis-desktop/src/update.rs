@@ -19,9 +19,24 @@ const RELEASES: &str = "https://api.github.com/repos/astroplanet04/AegisBrowser/
 #[cfg(windows)]
 const ASSET: &str = "AegisBrowser-Setup.exe";
 #[cfg(target_os = "linux")]
-const ASSET: &str = "AegisBrowser-linux-amd64.deb";
+const DEB: &str = "AegisBrowser-linux-amd64.deb";
+#[cfg(target_os = "linux")]
+const APPIMAGE: &str = "AegisBrowser-linux-x86_64.AppImage";
 #[cfg(target_os = "macos")]
 const ASSET: &str = "AegisBrowser-macos.dmg";
+
+/// Pacchetto della release adatto a questa installazione. Su Linux lo stesso
+/// programma arriva come .deb oppure come AppImage.
+fn asset() -> &'static str {
+    #[cfg(target_os = "linux")]
+    return if install::appimage().is_some() {
+        APPIMAGE
+    } else {
+        DEB
+    };
+    #[cfg(not(target_os = "linux"))]
+    ASSET
+}
 const MAX_SIZE: u64 = 256 * 1024 * 1024;
 /// Chiave pubblica Ed25519 delle release. La privata sta fuori dal repository e da
 /// GitHub: chi controlla l'account non può firmare. Si usa con installer/sign.cjs.
@@ -159,7 +174,7 @@ impl Package {
             .send()
             .map_err(|_| NETWORK)?;
         let signature = read_signature(response.status(), response)?;
-        verify_signature(UPDATE_KEY, ASSET, &self.version, &self.sha256, &signature)?;
+        verify_signature(UPDATE_KEY, asset(), &self.version, &self.sha256, &signature)?;
         self.fetch_verified(&client, file, progress)
     }
 
@@ -189,10 +204,11 @@ fn package(data: &Value, tag: &str) -> Option<Package> {
     if tag != format!("v{a}.{b}.{c}") {
         return None;
     }
+    let name = asset();
     let url =
-        format!("https://github.com/astroplanet04/AegisBrowser/releases/download/{tag}/{ASSET}");
+        format!("https://github.com/astroplanet04/AegisBrowser/releases/download/{tag}/{name}");
     let asset = data["assets"].as_array()?.iter().find(|asset| {
-        asset["name"] == ASSET
+        asset["name"] == name
             && asset["state"] == "uploaded"
             && asset["browser_download_url"] == url
     })?;
@@ -464,7 +480,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .any(|a| a["name"] == format!("{ASSET}.sig"));
+            .any(|a| a["name"] == format!("{}.sig", super::asset()));
         if signed {
             asset.download(&mut file, |_| {}).unwrap();
         } else {
@@ -516,16 +532,16 @@ mod tests {
         let sign = |name, version, sha: &str| {
             STANDARD.encode(pair.sign(signed_message(name, version, sha).as_bytes()))
         };
-        let check = |text: &str| verify_signature(&key, ASSET, "v1.0.1", &good, text);
-        let valid = sign(ASSET, "1.0.1", &good);
+        let check = |text: &str| verify_signature(&key, asset(), "v1.0.1", &good, text);
+        let valid = sign(asset(), "1.0.1", &good);
         assert_eq!(check(&format!("{valid}\n")), Ok(()));
         // Altra versione, altro pacchetto, contenuto alterato.
-        assert_eq!(check(&sign(ASSET, "1.0.0", &good)), Err(FORGED));
+        assert_eq!(check(&sign(asset(), "1.0.0", &good)), Err(FORGED));
         assert_eq!(check(&sign("altro.exe", "1.0.1", &good)), Err(FORGED));
-        assert_eq!(check(&sign(ASSET, "1.0.1", &hash(b"abd"))), Err(FORGED));
+        assert_eq!(check(&sign(asset(), "1.0.1", &hash(b"abd"))), Err(FORGED));
         // Una coppia diversa da quella nel codice non vale.
         assert_eq!(
-            verify_signature(UPDATE_KEY, ASSET, "v1.0.1", &good, &valid),
+            verify_signature(UPDATE_KEY, asset(), "v1.0.1", &good, &valid),
             Err(FORGED)
         );
         for text in ["", "non base64!", "AAAA", &valid[..84]] {
@@ -606,14 +622,43 @@ mod tests {
         assert_eq!(progress.last(), Some(&100));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_is_replaced_in_place_only_if_verified() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("AegisBrowser.AppImage");
+        std::fs::write(&target, b"vecchia").unwrap();
+        let body = b"#!/bin/sh\nexit 0\n";
+        let downloaded = dir.path().join("scaricato");
+        std::fs::write(&downloaded, body).unwrap();
+        let package = Package {
+            version: "v1.0.0".into(),
+            url: String::new(),
+            size: body.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(body)),
+        };
+        install::install_appimage(&package, &downloaded, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+        // Un file cambiato dopo il download non sostituisce quello in uso.
+        std::fs::write(&downloaded, b"#!/bin/sh\nexit 1\n").unwrap();
+        assert!(install::install_appimage(&package, &downloaded, &target).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        // Nessun file temporaneo rimasto accanto all'AppImage.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
     #[test]
     fn only_a_matching_official_release_can_be_installed() {
         let url = format!(
-            "https://github.com/astroplanet04/AegisBrowser/releases/download/v1.0.0/{ASSET}"
+            "https://github.com/astroplanet04/AegisBrowser/releases/download/v1.0.0/{}",
+            asset()
         );
         let data = serde_json::json!({
             "tag_name":"v1.0.0", "draft":false, "prerelease":false,
-            "assets":[{"name":ASSET,"browser_download_url":url,"size":3,
+            "assets":[{"name":asset(),"browser_download_url":url,"size":3,
                 "digest":format!("sha256:{}", "ab".repeat(32)), "state":"uploaded"}]
         });
         assert!(package(&data, "v1.0.0").is_some());

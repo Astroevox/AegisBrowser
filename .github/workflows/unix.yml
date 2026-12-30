@@ -37,6 +37,24 @@ jobs:
           bash crates/aegis-lite/packaging/linux.sh
           sudo apt-get install -y ./dist/*.deb
           test -x /usr/bin/aegis
+      - name: AppImage e prova di avvio
+        run: |
+          bash crates/aegis-lite/packaging/appimage.sh
+          cat > run-appimage.sh <<'SH'
+          # Senza FUSE nella macchina virtuale il runtime estrae l'AppImage e la esegue.
+          export APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          ./dist/AegisBrowser-linux-x86_64.AppImage > shots/appimage.log 2>&1 &
+          for i in $(seq 1 40); do
+            sleep 2
+            xdotool search --name '^AegisBrowser' >/dev/null 2>&1 && break
+          done
+          sleep 3
+          import -window root shots/appimage.png
+          xdotool search --name '^AegisBrowser'
+          pgrep -f 'usr/bin/aegis'
+          pkill -f 'usr/bin/aegis' || true
+          SH
+          xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- bash run-appimage.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -10,8 +10,8 @@ if (!$Version) {
 }
 $Version = $Version -replace '^v', ''
 
-# I nomi devono coincidere con ASSET in update.rs.
-$names = 'AegisBrowser-Setup.exe', 'AegisBrowser-linux-amd64.deb', 'AegisBrowser-macos.dmg'
+# I nomi devono coincidere con ASSET, DEB e APPIMAGE in update.rs.
+$names = 'AegisBrowser-Setup.exe', 'AegisBrowser-linux-amd64.deb', 'AegisBrowser-linux-x86_64.AppImage', 'AegisBrowser-macos.dmg'
 $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $Folder $_) -PathType Leaf })
 if (!$found.Count) { throw "Nessun pacchetto da firmare in $Folder" }
 foreach ($name in $found) {

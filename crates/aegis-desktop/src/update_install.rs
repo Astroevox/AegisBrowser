@@ -1,6 +1,6 @@
 //! Installazione nativa. Questo modulo riceve soltanto il pacchetto della release
 //! selezionata in Rust, mai un comando o un percorso proveniente dalla barra.
-use super::{ASSET, Event, Package, STORAGE};
+use super::{Event, Package, STORAGE, asset as name};
 use std::{fs, path::Path, process::Command};
 
 const INSTALL: &str = "Installazione non riuscita. Chiudi le altre finestre di Aegis e riprova.";
@@ -93,7 +93,7 @@ pub(super) fn apply(asset: &Package, send: impl Fn(Event)) -> Result<(), &'stati
     fs::create_dir_all(&dir).map_err(|_| STORAGE)?;
     let mut file = tempfile::Builder::new()
         .prefix("aegis-")
-        .suffix(ASSET)
+        .suffix(name())
         .tempfile_in(&dir)
         .map_err(|_| STORAGE)?;
     asset.download(file.as_file_mut(), |p| send(Event::Progress(p)))?;
@@ -103,7 +103,7 @@ pub(super) fn apply(asset: &Package, send: impl Fn(Event)) -> Result<(), &'stati
     {
         // Il setup continua dopo l'uscita del browser. Conserviamo un solo file,
         // eliminato all'avvio successivo, anche dopo un'installazione interrotta.
-        let target = dir.join(ASSET);
+        let target = dir.join(name());
         path.persist(&target).map_err(|_| STORAGE)?;
         if let Err(error) = launch_setup(asset, &target, &exe) {
             let _ = fs::remove_file(target);
@@ -111,7 +111,10 @@ pub(super) fn apply(asset: &Package, send: impl Fn(Event)) -> Result<(), &'stati
         }
     }
     #[cfg(target_os = "linux")]
-    install_deb(&path)?;
+    match appimage() {
+        Some(target) => install_appimage(asset, &path, &target)?,
+        None => install_deb(&path)?,
+    }
     #[cfg(target_os = "macos")]
     install_dmg(&path, &exe, &asset.version)?;
     Ok(())
@@ -143,7 +146,7 @@ fn cache() -> Option<std::path::PathBuf> {
 #[cfg(windows)]
 pub(super) fn cleanup() {
     if let Some(dir) = cache() {
-        let _ = fs::remove_file(dir.join(ASSET));
+        let _ = fs::remove_file(dir.join(name()));
     }
 }
 
@@ -168,6 +171,36 @@ fn setup(path: &Path, exe: &Path) -> Command {
         command.arg(dest);
     }
     command
+}
+
+/// File AppImage in uso: lo imposta il runtime di AppImage prima di avviare Aegis.
+#[cfg(target_os = "linux")]
+pub(super) fn appimage() -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(std::env::var_os("APPIMAGE")?);
+    (path.is_absolute() && path.is_file()).then_some(path)
+}
+
+/// Sostituisce il file AppImage con quello nuovo, senza permessi di amministratore.
+#[cfg(target_os = "linux")]
+pub(super) fn install_appimage(asset: &Package, downloaded: &Path, target: &Path) -> Result<(), &'static str> {
+    use std::os::unix::fs::PermissionsExt;
+    const FOLDER: &str = "Non puoi aggiornare l’AppImage in questa cartella. Scarica la nuova versione dalla pagina delle release.";
+    let dir = target.parent().ok_or(INSTALL)?;
+    let mut next = tempfile::Builder::new()
+        .prefix(".aegis-update-")
+        .tempfile_in(dir)
+        .map_err(|_| FOLDER)?;
+    // Copia e ricontrolla: il file temporaneo può essere cambiato dopo il download.
+    let source = fs::File::open(downloaded).map_err(|_| STORAGE)?;
+    asset.copy_verified(source, next.as_file_mut(), |_| {})?;
+    next.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o755))
+        .map_err(|_| FOLDER)?;
+    next.as_file().sync_all().map_err(|_| STORAGE)?;
+    // La rinomina è atomica: la copia in uso resta montata finché Aegis non si chiude.
+    next.persist(target).map_err(|_| FOLDER)?;
+    Command::new(target).spawn().map_err(|_| INSTALL)?;
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
