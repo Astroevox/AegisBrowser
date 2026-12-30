@@ -27,8 +27,10 @@ jobs:
           n=10
           while kill -0 $app 2>/dev/null; do sleep 5; import -window root shots/linux-$n.png; n=$((n+1)); done
           wait $app
-          # Secondo avvio: le regole non cambiano e non vanno ricompilate.
-          target/release/aegis > shots/linux-again.log 2>&1
+          # Secondo avvio con un profilo pulito che tiene solo liste e regole
+          # compilate: le regole non cambiano e non vanno ricompilate.
+          mkdir -p qa-again && cp -r qa-data/lists qa-data/filters qa-again/
+          AEGIS_DATA="$PWD/qa-again" target/release/aegis > shots/linux-again.log 2>&1
           SH
           xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- bash run.sh
           cat shots/linux.log shots/linux-again.log
@@ -82,8 +84,10 @@ jobs:
           n=10
           while kill -0 $app 2>/dev/null; do sleep 5; screencapture -x shots/macos-$n.png || true; n=$((n+1)); done
           wait $app
-          # Secondo avvio: le regole non cambiano e non vanno ricompilate.
-          AEGIS_DATA="$PWD/qa-data" AEGIS_QA_SCRIPT="$PWD/crates/aegis-lite/smoke.js" target/release/aegis > shots/macos-again.log 2>&1
+          # Secondo avvio con un profilo pulito che tiene solo liste e regole
+          # compilate: le regole non cambiano e non vanno ricompilate.
+          mkdir -p qa-again && cp -r qa-data/lists qa-data/filters qa-again/
+          AEGIS_DATA="$PWD/qa-again" AEGIS_QA_SCRIPT="$PWD/crates/aegis-lite/smoke.js" target/release/aegis > shots/macos-again.log 2>&1
           cat shots/macos.log shots/macos-again.log
           grep -q '"failed":\[\]' <(sed 's/\\//g' shots/macos.log)
           grep -q '"failed":\[\]' <(sed 's/\\//g' shots/macos-again.log)
