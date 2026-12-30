@@ -13,6 +13,17 @@ pub fn set_compact(on: bool) {
     COMPACT.store(on, Ordering::Relaxed);
 }
 
+/// Vero se il sistema comunica la posizione del puntatore sullo schermo.
+pub fn pointer_known() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::*;
+        !gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkWaylandDisplay")
+    }
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
 /// Impronta delle regole compilate per ultime, accanto all'archivio di WebKit.
 /// Se le regole non cambiano si carica la versione già compilata: compilarle
 /// di nuovo a ogni avvio teneva la CPU al massimo per qualche secondo.

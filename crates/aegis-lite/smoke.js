@@ -226,7 +226,35 @@
       const done = await until(() => seen.find((x) => x.state !== 'running'), 60)
       say({ download: done || seen.slice(-3) })
       check('download completato', done?.state === 'done' && done.received === 8370416)
+      // Avanzamento letto dalla dimensione del file mentre arriva.
+      go('https://static.rust-lang.org/dist/rust-1.80.0-x86_64-unknown-linux-gnu.tar.gz')
+      const moving = await until(
+        () => seen.find((x) => x.name.startsWith('rust-1.80') && x.state === 'running' && x.received > 0),
+        60,
+      )
+      say({ progress: moving ? moving.received : 'nessuno' })
+      check('avanzamento download', !!moving)
       downloadEvent = event
+
+      // Lettura ad alta voce: WebKit su macOS ha la sintesi vocale del sistema.
+      await probe('speechSynthesis.getVoices().length')
+      await wait(3000)
+      const voices = await probe('speechSynthesis.getVoices().length')
+      say({ voices })
+      check('voci per la lettura', voices > 0)
+      let speaking = null
+      const spoke = studio.speaking
+      studio.speaking = (key, on) => {
+        speaking = on
+        spoke(key, on)
+      }
+      send('speak')
+      await until(() => speaking !== null, 10)
+      check('lettura avviata', speaking === true)
+      send('speak', 'stop')
+      await wait(1000)
+      studio.speaking = spoke
+
     }
   } catch (error) {
     check('errore: ' + error, false)

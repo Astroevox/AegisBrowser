@@ -1018,6 +1018,11 @@ impl App {
 
 /// Vero se il puntatore è sul bordo della finestra o fuori da essa.
 fn pointer_at_edge(win: &Window) -> bool {
+    // Wayland non dice dove sono puntatore e finestra: tao risponde (0,0)
+    // e ogni trascinamento sembrerebbe finire sul bordo.
+    if !platform::pointer_known() {
+        return false;
+    }
     let (Ok(cursor), Ok(origin)) = (win.cursor_position(), win.outer_position()) else {
         return false;
     };
