@@ -15,6 +15,7 @@ pub enum Op {
     LayoutChange,
     PageColor,
     Side,
+    SideZoom,
     Speak,
     Stats,
     SyncNow,
@@ -148,6 +149,7 @@ impl App {
                 }
             }
             Op::Side => self.side(&value),
+            Op::SideZoom => self.set_side_zoom(&value),
             Op::Speak => self.speak(id, &value),
             Op::Stats => self.privacy_stats(id),
             Op::SyncNow => self.sync_now(&value),

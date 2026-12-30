@@ -27,7 +27,7 @@ impl Layout {
     pub fn checked(mut self) -> Self {
         let limit = |v: f64, max: f64| if v.is_finite() { v.clamp(0., max) } else { 0. };
         self.left = limit(self.left, 320.);
-        self.right = limit(self.right, 480.);
+        self.right = limit(self.right, 1000.);
         // Barra dei preferiti (32) e avviso (38).
         self.top = limit(self.top, 80.);
         self
@@ -67,14 +67,21 @@ pub fn page_rect(win: &Window, layout: &Layout, slot: Slot) -> Rect {
     };
     rect(x, top, width, size.height - top)
 }
+/// Striscia a sinistra del pannello lasciata alla barra: si trascina per
+/// cambiarne la larghezza. Uguale a #sideGrip in studio.css.
+pub const GRIP: f64 = 6.;
+/// Larghezza della pagina dentro il pannello laterale.
+pub fn side_width(layout: &Layout) -> f64 {
+    (layout.right - GRIP).max(1.)
+}
 /// Riquadro del pannello laterale, sotto la sua intestazione.
 pub fn side_rect(win: &Window, layout: &Layout) -> Rect {
     let size = area(win);
     let top = BAR + layout.top + 40.;
     rect(
-        size.width - layout.right + 1.,
+        size.width - side_width(layout),
         top,
-        layout.right - 1.,
+        side_width(layout),
         size.height - top,
     )
 }

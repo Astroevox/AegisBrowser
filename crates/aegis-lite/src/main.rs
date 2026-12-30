@@ -69,6 +69,9 @@ pub(crate) enum Msg {
     Progress(PathBuf, u64, u64),
     /// Link lasciato sul bordo della finestra: va aperto in una finestra nuova.
     DragOut(u64, String),
+    /// Larghezza in px CSS che chiede la pagina del pannello laterale.
+    SideFit(f64),
+    SideLoaded,
     Update(update::Event),
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Script(String),
@@ -179,6 +182,9 @@ struct App {
     ctx: WebContext,
     views: HashMap<u64, WebView>,
     side: Option<(String, WebView)>,
+    /// Zoom del pannello scelto dalla persona; `None` lo adatta alla pagina.
+    side_zoom: Option<f64>,
+    side_scale: f64,
     panel: Option<native_panel::Panel>,
     current: u64,
     insets: Layout,
@@ -227,12 +233,21 @@ impl App {
             })
             .with_initialization_script(include_str!("keys.js"))
             .with_initialization_script(include_str!("../../aegis-desktop/src/drag_out.js"))
+            .with_initialization_script(include_str!("../../aegis-desktop/src/side_fit.js"))
             .with_initialization_script(passwords::page_script())
             .with_ipc_handler(move |request| {
                 if let Some(event) =
                     passwords::message(id, &gate, request.body(), &request.uri().to_string())
                 {
                     let _ = keys.send_event(Msg::Passwords(event));
+                    return;
+                }
+                if let Some(need) = request.body().strip_prefix("sideFit:") {
+                    if id == SIDE
+                        && let Ok(need) = need.parse::<f64>()
+                    {
+                        let _ = keys.send_event(Msg::SideFit(need));
+                    }
                     return;
                 }
                 if let Some(url) = request.body().strip_prefix("dragOut:") {
@@ -284,6 +299,9 @@ impl App {
                 let mut code = format!("update({id},'url',{});", json!(url));
                 if matches!(event, PageLoadEvent::Finished) {
                     code.push_str(&format!("update({id},'visited',true);"));
+                    if id == SIDE {
+                        let _ = load.send_event(Msg::SideLoaded);
+                    }
                 }
                 let _ = load.send_event(Msg::PageUpdate(id, code));
             })
@@ -430,11 +448,26 @@ impl App {
         if self.side.as_ref().is_none_or(|(open, _)| *open != url) {
             self.side = None;
             match self.page(SIDE, &url) {
-                Ok(view) => self.side = Some((url, view)),
+                Ok(view) => {
+                    self.side = Some((url, view));
+                    self.side_refit();
+                }
                 Err(_) => self.script("studio.sideFailed()"),
             }
         }
         self.layout();
+    }
+
+    /// Riparte dallo zoom scelto (o dal 100%) e, in automatico, rimisura la pagina.
+    fn side_refit(&mut self) {
+        let Some((_, view)) = &self.side else {
+            return;
+        };
+        self.side_scale = self.side_zoom.unwrap_or(1.);
+        let _ = view.zoom(self.side_scale);
+        if self.side_zoom.is_none() {
+            let _ = view.evaluate_script("window.__aegisFit?.()");
+        }
     }
 
     fn idle(&mut self, id: u64) {
@@ -602,11 +635,23 @@ impl App {
             }
             "layoutChange" => {
                 if let Ok(layout) = serde_json::from_str::<Layout>(&value) {
+                    let resized = layout.checked().right != self.insets.right;
                     self.insets = layout.checked();
                     self.layout();
+                    if resized && self.insets.right > 0. {
+                        self.side_refit();
+                    }
                 }
             }
             "side" => self.open_side(&value),
+            "sideZoom" => {
+                self.side_zoom = value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|z| z.is_finite())
+                    .map(|z| z.clamp(0.3, 2.));
+                self.side_refit();
+            }
             "speak" => {
                 if let Some(view) = view {
                     let reply = self.proxy.clone();
@@ -796,6 +841,19 @@ impl App {
                     })
                 ));
             }
+            Msg::SideLoaded => self.side_refit(),
+            Msg::SideFit(need) => {
+                if let Some((_, view)) = &self.side
+                    && self.side_zoom.is_none()
+                    && need > 0.
+                {
+                    let scale = (layout::side_width(&self.insets) / (need + 16.)).clamp(0.5, 1.);
+                    if scale < self.side_scale - 0.02 {
+                        self.side_scale = scale;
+                        let _ = view.zoom(scale);
+                    }
+                }
+            }
             Msg::DragOut(source, url) => {
                 if self.views.contains_key(&source) && pointer_at_edge(&self.win) {
                     self.spawn(self.mode == Mode::Private, &url);
@@ -915,6 +973,8 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         ctx,
         views: HashMap::new(),
         side: None,
+        side_zoom: None,
+        side_scale: 1.,
         panel: None,
         current: 0,
         insets: Layout::default(),

@@ -68,6 +68,8 @@ pub(crate) enum Msg {
     RequestContext(u64),
     /// Link lasciato sul bordo della finestra: va aperto in una finestra nuova.
     DragOut(u64, String),
+    /// Larghezza in px CSS che chiede la pagina del pannello laterale.
+    SideFit(f64),
     StoreChanged(u64),
     /// Filtri estetici: la scheda li chiede, con le classi e gli id che contiene.
     Cosmetic(u64, Option<String>),

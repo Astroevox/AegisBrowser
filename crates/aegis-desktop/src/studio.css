@@ -417,3 +417,146 @@ dialog[open]::backdrop {
     transition: none !important;
   }
 }
+
+/* Bordo del pannello laterale: si trascina per la larghezza (GRIP in layout.rs). */
+#side {
+  border-left: 0;
+}
+#sideGrip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 1;
+  background: linear-gradient(
+    to right,
+    transparent 2px,
+    var(--line) 2px,
+    var(--line) 3px,
+    transparent 3px
+  );
+}
+#sideGrip:hover,
+body.sizingSide #sideGrip {
+  background: linear-gradient(
+    to right,
+    transparent 1px,
+    var(--accent) 1px,
+    var(--accent) 4px,
+    transparent 4px
+  );
+}
+#side .sideHead {
+  margin-left: 6px;
+}
+body.sizingSide,
+body.sizingSide * {
+  cursor: ew-resize !important;
+  user-select: none;
+}
+#side #notes {
+  margin-left: 6px;
+}
+
+/* Impostazioni: siti del pannello laterale. */
+.sideGroup {
+  margin-top: var(--s2);
+}
+.sideSiteRow,
+#sideNew {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) 18px;
+  min-height: 56px;
+}
+.sideSiteRow + .sideSiteRow {
+  border-top: 1px solid var(--line);
+}
+.sideSiteName {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  column-gap: var(--s2);
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.sideSiteName > :first-child {
+  grid-row: span 2;
+}
+.sideSiteName b,
+.sideSiteName small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sideSiteName b {
+  font-weight: 500;
+}
+.sideSiteName small {
+  color: var(--sub);
+  font-size: var(--fs-sm);
+}
+.sideSiteRow select {
+  flex: none;
+  width: 110px;
+}
+.sideSiteRow .outline {
+  flex: none;
+  width: 36px;
+  padding: 0;
+}
+.sideGroup p {
+  padding: var(--s3) 18px;
+  margin: 0;
+}
+#sideNew {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--s3) 18px;
+}
+#sideNew > span:first-child {
+  display: flex;
+  flex-direction: column;
+}
+#sideNew small {
+  color: var(--sub);
+  font-size: var(--fs-sm);
+  margin-top: 3px;
+}
+#sideNew > span:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#sideNew .outline {
+  flex: none;
+  max-width: none;
+}
+#sideNew input {
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  color: var(--text);
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+#sideNewName {
+  flex: 1 1 120px;
+}
+#sideNewUrl {
+  flex: 1 1 200px;
+}
+#sideNew input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* Con molti siti l'intestazione scorre di lato invece di tagliarli. */
+#sideApps {
+  overflow-x: auto;
+  scrollbar-width: none;
+}

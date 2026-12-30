@@ -12,8 +12,51 @@ const SPEAK: &str = include_str!("speak.js");
 impl App {
     pub fn set_layout(&mut self, raw: &str) {
         if let Ok(layout) = serde_json::from_str::<page::Layout>(raw) {
+            let resized = layout.checked().right != self.insets.right;
             self.insets = layout.checked();
             self.layout();
+            if resized && self.insets.right > 0. {
+                self.side_refit();
+            }
+        }
+    }
+
+    /// Zoom del pannello: "auto" lo adatta alla pagina, altrimenti un numero.
+    pub fn set_side_zoom(&mut self, value: &str) {
+        self.side_zoom = value
+            .parse::<f64>()
+            .ok()
+            .filter(|z| z.is_finite())
+            .map(|z| z.clamp(0.3, 2.));
+        self.side_refit();
+    }
+
+    /// Riparte dallo zoom scelto (o dal 100%) e, in automatico, rimisura.
+    pub fn side_refit(&mut self) {
+        let Some((_, view)) = &self.side else {
+            return;
+        };
+        self.side_scale = self.side_zoom.unwrap_or(1.);
+        let _ = view.zoom(self.side_scale);
+        if self.side_zoom.is_none() {
+            let _ = view.evaluate_script("window.__aegisFit?.()");
+        }
+    }
+
+    /// La pagina del pannello chiede `need` px: si rimpicciolisce finché entra,
+    /// mai sotto il 50%. Lo zoom scende soltanto; risale al prossimo refit.
+    pub fn side_fit(&mut self, need: f64) {
+        let Some((_, view)) = &self.side else {
+            return;
+        };
+        if self.side_zoom.is_some() || need.is_nan() || need <= 0. {
+            return;
+        }
+        let width = page::side_width(&self.insets);
+        let scale = side_scale(width, need);
+        if scale < self.side_scale - 0.02 {
+            self.side_scale = scale;
+            let _ = view.zoom(scale);
         }
     }
 
@@ -39,6 +82,7 @@ impl App {
             Ok(view) => {
                 self.side = Some((url, view));
                 self.layout();
+                self.side_refit();
             }
             Err(_) => self.script("studio.sideFailed()"),
         }
@@ -188,5 +232,23 @@ impl App {
             };
             let _ = reply.send_event(Msg::Studio(format!("studio.synced({result})")));
         });
+    }
+}
+
+/// Zoom che fa entrare `need` px CSS in `width` px del pannello, lasciando
+/// posto alla barra di scorrimento verticale.
+pub fn side_scale(width: f64, need: f64) -> f64 {
+    (width / (need + 16.)).clamp(0.5, 1.)
+}
+
+#[cfg(test)]
+mod side_tests {
+    use super::side_scale;
+
+    #[test]
+    fn zoom_del_pannello() {
+        assert_eq!(side_scale(360., 300.), 1.);
+        assert!((side_scale(360., 580.) - 0.604).abs() < 0.001);
+        assert_eq!(side_scale(360., 1600.), 0.5);
     }
 }

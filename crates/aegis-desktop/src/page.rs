@@ -51,6 +51,7 @@ pub fn new_page(
         .with_navigation_handler(|s| allowed(&s))
         .with_initialization_script(include_str!("page_context.js"))
         .with_initialization_script(include_str!("drag_out.js"))
+        .with_initialization_script(include_str!("side_fit.js"))
         .with_initialization_script(passwords::page_script())
         .with_ipc_handler(move |req| {
             if let Some(token) = req
@@ -59,6 +60,14 @@ pub fn new_page(
                 .and_then(|s| s.parse::<u64>().ok())
             {
                 let _ = menu_proxy.send_event(Msg::ClosePopup(id, token));
+                return;
+            }
+            if let Some(need) = req.body().strip_prefix("sideFit:") {
+                if id == crate::studio::SIDE
+                    && let Ok(need) = need.parse::<f64>()
+                {
+                    let _ = menu_proxy.send_event(Msg::SideFit(need));
+                }
                 return;
             }
             if let Some(url) = req.body().strip_prefix("dragOut:") {

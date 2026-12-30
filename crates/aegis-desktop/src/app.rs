@@ -53,6 +53,10 @@ impl DisplayMode {
 pub struct App {
     pub bookmark_sources: Vec<crate::bookmarks::Source>,
     pub side: Option<(String, WebView)>,
+    /// Zoom del pannello: scelto dalla persona, oppure `None` per adattarlo.
+    pub side_zoom: Option<f64>,
+    /// Zoom applicato adesso al pannello.
+    pub side_scale: f64,
     pub insets: page::Layout,
     pub autofill: bool,
     pub passwords: crate::passwords::Passwords,
@@ -146,6 +150,8 @@ impl App {
         Ok(Self {
             bookmark_sources: Vec::new(),
             side: None,
+            side_zoom: None,
+            side_scale: 1.,
             insets: page::Layout::default(),
             autofill: false,
             passwords: crate::passwords::Passwords::new(&profile, session == Mode::Private),
@@ -400,6 +406,7 @@ impl App {
                     ));
                 }
             }
+            Msg::SideFit(need) => self.side_fit(need),
             Msg::DragOut(source, url) => {
                 if self.views.contains_key(&source) && crate::page::pointer_at_edge(&self.win) {
                     let mode = if self.session == Mode::Private {
@@ -469,6 +476,7 @@ impl App {
                     ));
                 }
             }
+            Msg::Loaded(crate::studio::SIDE) => self.side_refit(),
             Msg::Loaded(source) => {
                 if let Some(view) = self.views.get(&source) {
                     if self.shared || self.manager.routed.contains(&source) {

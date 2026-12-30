@@ -4,14 +4,46 @@
 const studio = (() => {
   const RAIL = 220,
     NARROW = 52,
-    SIDE = 360
-  const APPS = {
-    Note: '',
-    Discord: 'https://discord.com/app',
-    WhatsApp: 'https://web.whatsapp.com/',
-    Telegram: 'https://web.telegram.org/',
-    'YouTube Music': 'https://music.youtube.com/',
+    SIDE = 360,
+    SIDE_MIN = 280,
+    SIDE_MAX = 1000
+  // Siti del pannello laterale. «Note» resta sempre per primo; gli altri si
+  // aggiungono e si tolgono dalle impostazioni.
+  const SIDE_DEFAULTS = [
+    { name: 'Discord', url: 'https://discord.com/app' },
+    { name: 'WhatsApp', url: 'https://web.whatsapp.com/' },
+    { name: 'Telegram', url: 'https://web.telegram.org/' },
+    { name: 'YouTube Music', url: 'https://music.youtube.com/' },
+  ]
+  const ZOOMS = ['auto', '0.5', '0.67', '0.75', '0.8', '0.9', '1', '1.1', '1.25']
+  function sideSites() {
+    const list = read('sideSites', null)
+    if (!Array.isArray(list)) return SIDE_DEFAULTS.map((x) => ({ ...x, zoom: 'auto' }))
+    return list
+      .filter(
+        (x) =>
+          x &&
+          typeof x.name === 'string' &&
+          x.name.trim() &&
+          x.name !== 'Note' &&
+          typeof x.url === 'string' &&
+          /^https:\/\//i.test(x.url),
+      )
+      .slice(0, 20)
+      .map((x) => ({
+        name: x.name.trim().slice(0, 30),
+        url: x.url,
+        zoom: ZOOMS.includes(x.zoom) ? x.zoom : 'auto',
+      }))
   }
+  const sideSite = (name) => sideSites().find((x) => x.name === name)
+  // Larghezza scelta trascinando il bordo, sempre con spazio per la pagina.
+  function sideWidth() {
+    const room = Math.max(SIDE_MIN, Math.min(SIDE_MAX, innerWidth - 400))
+    const chosen = Number(read('sideWidth', SIDE)) || SIDE
+    return Math.round(Math.min(room, Math.max(SIDE_MIN, chosen)))
+  }
+  let dragWidth = 0
   const COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#14b8a6']
   const look = {
     vertical: false,
@@ -47,7 +79,7 @@ const studio = (() => {
     return {
       left: look.vertical ? (look.narrow ? NARROW : RAIL) : 0,
       top: (look.bar ? 32 : 0) + features.noticeHeight(),
-      right: sideApp === null ? 0 : SIDE,
+      right: sideApp === null ? 0 : dragWidth || sideWidth(),
       split,
       cover,
     }
@@ -84,8 +116,7 @@ const studio = (() => {
   // --- colore del sito ---
   function paintFrame() {
     const color = current()?.color
-    const usable =
-      look.siteColor && color && !current().library && CSS.supports('color', color)
+    const usable = look.siteColor && color && !current().library && CSS.supports('color', color)
     document.body.style.setProperty('--site', usable ? color : 'transparent')
     document.body.classList.toggle('tinted', !!usable)
   }
@@ -216,12 +247,9 @@ const studio = (() => {
   }
 
   function tabItems(menu, p) {
-    menu.item('book', p.group ? 'Cambia gruppo…' : 'Aggiungi a un gruppo…', () =>
-      askGroup(p),
-    )
+    menu.item('book', p.group ? 'Cambia gruppo…' : 'Aggiungi a un gruppo…', () => askGroup(p))
     if (p.group) menu.item('minus', 'Togli dal gruppo', () => setGroup(p, null))
-    if (split?.includes(p.id))
-      menu.item('square', 'Chiudi schermo diviso', unsplit)
+    if (split?.includes(p.id)) menu.item('square', 'Chiudi schermo diviso', unsplit)
     else
       menu.item(
         'square',
@@ -276,9 +304,7 @@ const studio = (() => {
       canvas.width = 270
       canvas.height = 150
       const scale = canvas.width / image.width
-      canvas
-        .getContext('2d')
-        .drawImage(image, 0, 0, canvas.width, image.height * scale)
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, image.height * scale)
       thumbs.set(key, canvas.toDataURL('image/jpeg', 0.7))
       if (thumbs.size > 40) thumbs.delete(thumbs.keys().next().value)
     }
@@ -300,14 +326,124 @@ const studio = (() => {
 
   // --- pannello laterale ---
   function openSide(name) {
+    const site = name === 'Note' ? null : sideSite(name)
+    if (!site) name = 'Note'
     sideApp = name
     $('#side').hidden = false
     for (const b of $('#sideApps').children)
       b.setAttribute('aria-pressed', String(b.dataset.app === name))
-    const notes = name === 'Note'
-    $('#notes').hidden = !notes
+    $('#notes').hidden = name !== 'Note'
     sendLayout()
-    send('side', APPS[name])
+    if (site) send('sideZoom', site.zoom)
+    send('side', site ? site.url : '')
+  }
+  function drawSideApps() {
+    const box = $('#sideApps')
+    box.replaceChildren()
+    for (const name of ['Note', ...sideSites().map((x) => x.name)]) {
+      const b = elem('button', '', name)
+      b.type = 'button'
+      b.dataset.app = name
+      b.setAttribute('aria-pressed', String(name === sideApp))
+      b.onclick = () => {
+        persist('sideApp', name)
+        openSide(name)
+      }
+      box.append(b)
+    }
+  }
+  function saveSideSites(list) {
+    if (!persist('sideSites', list)) return
+    drawSideApps()
+    renderSideSettings()
+    // Il sito aperto è stato tolto o il suo zoom è cambiato.
+    if (sideApp !== null) openSide(sideApp)
+  }
+  function renderSideSettings() {
+    const box = $('#sideSites')
+    if (!box) return
+    const list = sideSites()
+    box.replaceChildren(
+      ...list.map((site, i) => {
+        const row = elem('div', 'sideSiteRow')
+        const name = elem('span', 'sideSiteName')
+        name.append(siteIcon(site.url), elem('b', '', site.name))
+        name.append(elem('small', '', site.url.replace(/^https:\/\//, '').replace(/\/$/, '')))
+        const zoom = document.createElement('select')
+        zoom.setAttribute('aria-label', 'Zoom di ' + site.name)
+        for (const z of ZOOMS) {
+          const o = document.createElement('option')
+          o.value = z
+          o.textContent = z === 'auto' ? 'Adatta' : Math.round(z * 100) + '%'
+          zoom.append(o)
+        }
+        zoom.value = site.zoom
+        zoom.onchange = () => {
+          const next = sideSites()
+          next[i] = { ...next[i], zoom: zoom.value }
+          saveSideSites(next)
+        }
+        const remove = btn('Togli ' + site.name, 'close', () =>
+          saveSideSites(sideSites().filter((_, j) => j !== i)),
+        )
+        remove.classList.add('outline')
+        row.append(name, zoom, remove)
+        return row
+      }),
+    )
+    if (!list.length) box.append(elem('p', '', 'Nessun sito: resta solo «Note».'))
+  }
+  function addSideSite() {
+    const name = $('#sideNewName').value.trim().slice(0, 30)
+    const typed = $('#sideNewUrl').value.trim()
+    const url = normalizeAddress(typed)
+    const help = $('#sideNewHelp')
+    const list = sideSites()
+    if (!name || name === 'Note') return void (help.textContent = 'Scrivi un nome.')
+    if (!/^https:\/\//i.test(url || ''))
+      return void (help.textContent = 'Serve un indirizzo https valido.')
+    if (list.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+      return void (help.textContent = 'C’è già un sito con questo nome.')
+    if (list.length >= 20) return void (help.textContent = 'Al massimo 20 siti.')
+    help.textContent = ''
+    $('#sideNewName').value = $('#sideNewUrl').value = ''
+    saveSideSites([...list, { name, url, zoom: 'auto' }])
+  }
+  // Trascinando la striscia a sinistra del pannello se ne cambia la larghezza.
+  function sideGrip() {
+    const grip = $('#sideGrip')
+    let frame = 0
+    grip.onpointerdown = (e) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      try {
+        grip.setPointerCapture(e.pointerId)
+      } catch {}
+      document.body.classList.add('sizingSide')
+      dragWidth = sideWidth()
+    }
+    grip.onpointermove = (e) => {
+      if (!dragWidth) return
+      const room = Math.max(SIDE_MIN, Math.min(SIDE_MAX, innerWidth - 400))
+      dragWidth = Math.round(Math.min(room, Math.max(SIDE_MIN, innerWidth - e.clientX)))
+      frame ||= requestAnimationFrame(() => {
+        frame = 0
+        sendLayout()
+      })
+    }
+    const end = () => {
+      if (!dragWidth) return
+      persist('sideWidth', dragWidth)
+      dragWidth = 0
+      document.body.classList.remove('sizingSide')
+      sendLayout()
+    }
+    grip.onpointerup = grip.onpointercancel = end
+    // Doppio clic: torna alla larghezza predefinita.
+    grip.ondblclick = () => {
+      persist('sideWidth', SIDE)
+      sendLayout()
+    }
   }
   function closeSide() {
     sideApp = null
@@ -316,7 +452,7 @@ const studio = (() => {
     sendLayout()
   }
   function toggleSide() {
-    if (sideApp === null) openSide(read('sideApp', 'Note') in APPS ? read('sideApp', 'Note') : 'Note')
+    if (sideApp === null) openSide(String(read('sideApp', 'Note')))
     else closeSide()
   }
 
@@ -332,7 +468,10 @@ const studio = (() => {
     if (current()?.library === 'privacy') renderPrivacy()
   }
   function shieldMenu() {
-    const m = panel('shield', { x: $('#shield').getBoundingClientRect().right - 298, y: 83 })
+    const m = panel('shield', {
+      x: $('#shield').getBoundingClientRect().right - 298,
+      y: 83,
+    })
     m.item('hide', blocked.page + ' bloccati su questa pagina', () => {}, true)
     if (shield.on) m.item('globe', shieldLabel(), toggleSiteShield, !current().url)
     m.item('settings', 'Pannello privacy', () => library('privacy'))
@@ -349,8 +488,7 @@ const studio = (() => {
         return row
       }),
     )
-    if (!blocked.top.length)
-      list.append(elem('div', 'empty', 'Ancora niente di bloccato.'))
+    if (!blocked.top.length) list.append(elem('div', 'empty', 'Ancora niente di bloccato.'))
   }
 
   // --- lettura vocale ---
@@ -416,9 +554,7 @@ const studio = (() => {
         order,
       }
       const same =
-        old &&
-        !old.deleted &&
-        ['title', 'folder', 'order'].every((k) => old[k] === data[k])
+        old && !old.deleted && ['title', 'folder', 'order'].every((k) => old[k] === data[k])
       before.delete(item.url)
       return { ...data, updated: same ? old.updated : now }
     })
@@ -447,7 +583,11 @@ const studio = (() => {
       (data[key] || [])
         .filter((x) => !x.deleted && web(x.id))
         .sort((a, b) => a.order - b.order)
-        .map((x) => ({ url: web(x.id), title: String(x.title || x.id), folder: x.folder || '' }))
+        .map((x) => ({
+          url: web(x.id),
+          title: String(x.title || x.id),
+          folder: x.folder || '',
+        }))
     const nextSaved = live('bookmarks'),
       nextShortcuts = live('shortcuts').slice(0, 6)
     if (!persist('saved', nextSaved) || !persist('shortcuts', nextShortcuts)) return
@@ -457,15 +597,13 @@ const studio = (() => {
     drawLinks()
     drawBar()
     showState()
-    $('#syncState').textContent =
-      'Sincronizzato alle ' + new Date().toLocaleTimeString('it-IT')
+    $('#syncState').textContent = 'Sincronizzato alle ' + new Date().toLocaleTimeString('it-IT')
   }
   function syncStatus(status) {
     const on = !!status.url
     $('#syncUrl').value = status.url || $('#syncUrl').value
     $('#syncOff').hidden = $('#syncRun').hidden = !on
-    $('#syncState').textContent =
-      status.error || (on ? 'Attiva.' : 'Non configurata.')
+    $('#syncState').textContent = status.error || (on ? 'Attiva.' : 'Non configurata.')
     if (on && !status.error && (status.ready || !syncStatus.started)) {
       syncStatus.started = true
       syncNow()
@@ -510,8 +648,7 @@ const studio = (() => {
   }
   function dragShortcuts() {
     let from = -1
-    const index = (event) =>
-      [...links.children].indexOf(event.target.closest('.shortcut'))
+    const index = (event) => [...links.children].indexOf(event.target.closest('.shortcut'))
     links.addEventListener('dragstart', (e) => (from = index(e)))
     links.addEventListener('dragover', (e) => e.preventDefault())
     links.addEventListener('drop', (e) => {
@@ -577,24 +714,24 @@ const studio = (() => {
       localStorage.removeItem('aegis.wallImage')
       wallpaper()
     }
-    for (const name of Object.keys(APPS)) {
-      const b = elem('button', '', name)
-      b.type = 'button'
-      b.dataset.app = name
-      b.onclick = () => {
-        persist('sideApp', name)
-        openSide(name)
-      }
-      $('#sideApps').append(b)
+    drawSideApps()
+    renderSideSettings()
+    sideGrip()
+    $('#sideNewAdd').onclick = addSideSite
+    $('#sideNewUrl').onkeydown = (e) => e.key === 'Enter' && addSideSite()
+    $('#sideReset').onclick = () => {
+      persist('sideWidth', SIDE)
+      saveSideSites(SIDE_DEFAULTS.map((x) => ({ ...x, zoom: 'auto' })))
+      sendLayout()
     }
+    addEventListener('resize', () => sideApp !== null && sendLayout())
     $('#sideClose').onclick = closeSide
     $('#sideToggle').onclick = toggleSide
     $('#notes').value = String(read('notes', ''))
     $('#notes').oninput = (e) => persist('notes', e.target.value)
     $('#shield').onclick = shieldMenu
     $('#speak').onclick = () => send('speak', current().speaking ? 'stop' : 'start')
-    $('#importSettingsBookmarks').onclick = $('#importButton').onclick = () =>
-      library('importer')
+    $('#importSettingsBookmarks').onclick = $('#importButton').onclick = () => library('importer')
     $('#importFile').onclick = () => send('bookmarkImport', 'file')
     $('#privacyPermissions').onclick = () => library('permissions')
     $('#syncSave').onclick = () => {

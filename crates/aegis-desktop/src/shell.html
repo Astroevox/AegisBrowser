@@ -43,6 +43,7 @@
 <div id="notice" role="status" hidden><span id="noticeText"></span><span id="noticeActions"></span><button id="noticeClose" type="button" title="Chiudi avviso" data-icon="close"></button></div>
 <div id="bookmarkBar" hidden></div>
 <div id="side" role="complementary" aria-label="Pannello laterale" hidden>
+<div id="sideGrip" title="Trascina per cambiare la larghezza" aria-hidden="true"></div>
 <div class="sideHead"><div id="sideApps"></div><button id="sideClose" type="button" title="Chiudi pannello" data-icon="close"></button></div>
 <textarea id="notes" placeholder="Appunti: restano salvati su questo PC." hidden></textarea>
 </div>
@@ -249,6 +250,10 @@
 <label>Tingi la barra con il colore del sito<input type="checkbox" id="siteColorFlag"></label>
 <label>Anteprima delle schede al passaggio<input type="checkbox" id="previewFlag"></label>
 <label>Sfondo personale della nuova scheda<span><input type="file" id="wallPick" accept="image/*"> <button type="button" class="outline" id="wallClear" hidden>Togli</button></span></label>
+<h3>Pannello laterale</h3>
+<label><span>Larghezza<small>Trascina il bordo sinistro del pannello per allargarlo o stringerlo. Doppio clic sul bordo: larghezza normale.</small></span><button type="button" class="outline" id="sideReset">Ripristina predefiniti</button></label>
+<div class="group sideGroup" id="sideSites" aria-label="Siti del pannello laterale"></div>
+<div class="group sideGroup"><div id="sideNew"><span>Aggiungi un sito<small id="sideNewHelp" role="alert">Si apre nel pannello accanto alla pagina.</small></span><span><input id="sideNewName" placeholder="Nome" maxlength="30" aria-label="Nome del sito" autocomplete="off" spellcheck="false"><input id="sideNewUrl" type="url" placeholder="https://…" aria-label="Indirizzo del sito" autocomplete="off" spellcheck="false"><button type="button" class="outline" id="sideNewAdd">Aggiungi</button></span></div></div>
 <h3>Preferiti e password</h3>
 <label>Preferiti da altri browser<button type="button" class="outline" id="importSettingsBookmarks">Importa</button></label>
 <label><span>Salva e compila le password<small>Aegis chiede prima di salvare e compila solo quando scegli tu. L’archivio è cifrato su questo PC.</small></span><input type="checkbox" id="autofillFlag"></label>
