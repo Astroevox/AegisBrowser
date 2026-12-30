@@ -861,6 +861,17 @@ impl InnerWebView {
     }
 
     if self.is_in_fixed_parent {
+      // Aegis: GtkFixed rialloca i figli alla posizione e alla dimensione
+      // richieste a ogni passaggio di layout. Con la sola size_allocate la vista
+      // tornava alla misura iniziale appena la finestra veniva ingrandita.
+      if let Some(fixed) = self
+        .webview
+        .parent()
+        .and_then(|parent| parent.downcast::<gtk::Fixed>().ok())
+      {
+        fixed.move_(&self.webview, x, y);
+      }
+      self.webview.set_size_request(width, height);
       self
         .webview
         .size_allocate(&gtk::Allocation::new(x, y, width, height));

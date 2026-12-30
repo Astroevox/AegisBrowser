@@ -12,3 +12,8 @@ failures per download so that one error cannot affect later transfers.
 
 WebView2 IPC messages whose source address the http crate rejects are dropped
 instead of panicking (release builds use panic=abort).
+
+WebKitGTK views inside a gtk::Fixed also get `Fixed::move_` and a new size request
+in set_bounds. Upstream only calls size_allocate, which GtkFixed overrides on its
+next layout pass with the size requested at creation: the views stayed at their
+first size when the window was maximized.
