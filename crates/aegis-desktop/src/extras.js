@@ -49,11 +49,34 @@ function saveDownloads() {
       downloads.filter((x) => x.state !== 'running'),
     )
 }
+// Velocità media e ultimo byte arrivato di ogni download in corso.
+const downloadPace = new Map()
+function downloadMeasure(x) {
+  const now = Date.now()
+  const pace = downloadPace.get(x.id)
+  if (!pace)
+    return void downloadPace.set(x.id, {
+      at: now,
+      received: x.received,
+      speed: 0,
+      moved: now,
+    })
+  const seconds = (now - pace.at) / 1000
+  if (seconds < 0.4) return
+  const rate = Math.max(0, (x.received - pace.received) / seconds)
+  // Media mobile: la velocità mostrata non salta a ogni campione.
+  pace.speed = pace.speed ? pace.speed * 0.5 + rate * 0.5 : rate
+  if (x.received > pace.received) pace.moved = now
+  pace.at = now
+  pace.received = x.received
+}
 function downloadEvent(item) {
   const id = item.run + ':' + item.key
   const index = downloads.findIndex((x) => x.id === id)
   const previous = downloads[index]?.state
   const next = { ...item, id }
+  if (item.state === 'running') downloadMeasure(next)
+  else downloadPace.delete(id)
   // Il progresso non sposta la riga. Un file appena terminato torna in cima.
   if (index < 0) downloads.unshift(next)
   else if (previous !== item.state && item.state !== 'running') {
@@ -88,7 +111,7 @@ function refreshDownloads() {
 function showDownloadActivity() {
   const active = downloads.filter((x) => x.state === 'running')
   // La barra rappresenta i byte complessivi di tutti i trasferimenti.
-  const progress = active.some((x) => !(x.total > 0))
+  const progress = active.some((x) => downloadBar(x) === null)
     ? null
     : downloadPercent({
         received: active.reduce((sum, x) => sum + x.received, 0),
@@ -116,6 +139,29 @@ function downloadPercent(x) {
     ? Math.min(100, Math.floor((100 * x.received) / x.total))
     : null
 }
+// Fasi senza percentuale utile: la barra scorre invece di restare vuota.
+function downloadBar(x) {
+  const phase = downloadPhase(x)
+  return phase === 'preparing' || phase === 'waiting'
+    ? null
+    : downloadPercent(x)
+}
+function downloadPhase(x) {
+  if (x.state !== 'running') return x.state
+  const pace = downloadPace.get(x.id)
+  const still = pace ? Date.now() - pace.moved : 0
+  if (x.total > 0 && x.received >= x.total) return 'finishing'
+  if (!(x.received > 0)) return still > 6000 ? 'waiting' : 'preparing'
+  return still > 3000 ? 'stalled' : 'receiving'
+}
+function downloadTime(seconds) {
+  if (!isFinite(seconds) || seconds <= 0) return ''
+  const left = (n, unit) => n + ' ' + unit + (n === 1 ? ' rimasto' : ' rimasti')
+  if (seconds < 60) return left(Math.max(1, Math.ceil(seconds)), 's')
+  if (seconds < 3600) return left(Math.ceil(seconds / 60), 'min')
+  const hours = Math.floor(seconds / 3600)
+  return hours + ' h ' + left(Math.ceil((seconds % 3600) / 60), 'min')
+}
 function downloadSize(bytes) {
   if (!(bytes >= 0)) return ''
   if (bytes < 10240)
@@ -138,17 +184,31 @@ function downloadConnections(count, failed) {
         ' pezzi in parallelo. Altrimenti si usa una connessione sola.'
       : 'Ogni file si scarica con una connessione sola.'
 }
-function downloadStatus(x) {
+// `full`: elenco completo, con byte e connessioni; altrimenti la forma corta del pannello.
+function downloadStatus(x, full = false) {
   if (x.state === 'done')
     return [downloadSize(x.received), 'Fine'].filter(Boolean).join(' · ')
   if (x.state === 'failed') return 'Interrotto'
   if (x.state === 'cancelled') return 'Annullato'
-  const lines = x.connections > 1 ? ' · ' + x.connections + ' connessioni' : ''
-  return x.total > 0
-    ? downloadPercent(x) + '% di ' + downloadSize(x.total) + lines
-    : x.received > 0
-      ? downloadSize(x.received) + ' · In corso'
-      : 'In corso…'
+  const phase = downloadPhase(x)
+  if (phase === 'finishing') return 'Completamento…'
+  if (phase === 'preparing') return 'Preparazione…'
+  if (phase === 'waiting') return 'In attesa del server…'
+  const amount =
+    x.total > 0
+      ? full
+        ? downloadSize(x.received) + ' di ' + downloadSize(x.total)
+        : downloadPercent(x) + '% di ' + downloadSize(x.total)
+      : downloadSize(x.received)
+  if (phase === 'stalled') return amount + ' · In attesa del server…'
+  const speed = downloadPace.get(x.id)?.speed || 0
+  const parts = [amount]
+  if (speed > 0) {
+    parts.push(downloadSize(speed) + '/s')
+    if (x.total > 0) parts.push(downloadTime((x.total - x.received) / speed))
+  }
+  if (full && x.connections > 1) parts.push(x.connections + ' connessioni')
+  return parts.filter(Boolean).join(' · ')
 }
 
 function downloadAction(item) {
@@ -181,7 +241,7 @@ function downloadMenu(preview = null) {
         name: x.name,
         status: downloadStatus(x),
         state: x.state,
-        percent: downloadPercent(x),
+        percent: downloadBar(x),
         action: actions.get(key),
       }
     })
@@ -204,11 +264,40 @@ function downloadMenu(preview = null) {
 }
 function renderDownloads() {
   const list = $('#downloadList')
+  const shape = downloads.map((x) => x.id + ':' + x.state).join('|')
+  // Solo l'avanzamento è cambiato: si aggiorna il testo, il pulsante sotto il mouse resta.
+  if (shape && list.dataset.shape === shape) {
+    downloads.forEach((item, i) => {
+      const row = list.children[i]
+      row.querySelector('small').textContent = downloadStatus(item, true)
+      const bar = row.querySelector('progress')
+      if (!bar) return
+      const percent = downloadBar(item)
+      if (percent === null) bar.removeAttribute('value')
+      else bar.value = percent
+    })
+    return
+  }
+  list.dataset.shape = shape
   list.replaceChildren()
   for (const item of downloads) {
     const row = elem('div', 'row'),
       text = elem('span', 'ellipsis', item.name)
-    text.append(elem('small', '', downloadStatus(item)))
+    row.dataset.state = item.state
+    const symbol = elem('div', 'downloadSymbol')
+    symbol.append(
+      icon(/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(item.name) ? 'photo' : 'file'),
+    )
+    row.append(symbol)
+    text.append(elem('small', '', downloadStatus(item, true)))
+    if (item.state === 'running') {
+      const bar = elem('progress')
+      bar.max = 100
+      const percent = downloadBar(item)
+      if (percent !== null) bar.value = percent
+      bar.setAttribute('aria-label', item.name)
+      text.append(bar)
+    }
     row.append(text)
     const action = downloadAction(item)
     if (action)
@@ -230,6 +319,10 @@ function renderDownloads() {
   }
   if (!downloads.length) list.append(elem('div', 'empty', 'Nessun download.'))
 }
+// Velocità, tempo e "in attesa" cambiano anche quando non arrivano eventi.
+setInterval(() => {
+  if (downloads.some((x) => x.state === 'running')) refreshDownloads()
+}, 1000)
 
 // --- permessi dei siti ---
 const permissionNames = {

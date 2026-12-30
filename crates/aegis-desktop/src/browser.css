@@ -1251,6 +1251,30 @@ aside button.chosen:hover:not(:disabled) {
   flex: 1;
   padding: var(--s2);
 }
+#downloadList .downloadSymbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: var(--s2);
+  border-radius: var(--r-md);
+  background: var(--tint);
+}
+#downloadList .downloadSymbol svg {
+  --i: 18;
+  color: var(--link);
+}
+#downloadList .row[data-state='failed'] .downloadSymbol svg,
+#downloadList .row[data-state='cancelled'] .downloadSymbol svg {
+  color: var(--sub);
+}
+#downloadList .row progress {
+  margin-top: 7px;
+}
+#downloadList .row[data-state='failed'] small {
+  color: var(--danger);
+}
 
 /* --------------------------------------------------------------- dialoghi --- */
 dialog {

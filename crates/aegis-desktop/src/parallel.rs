@@ -18,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -181,10 +181,12 @@ pub enum State {
 }
 
 /// Una parte: `pos` è il primo byte non ancora preso, `end` il primo escluso.
+/// `busy`: una connessione ci sta lavorando.
 #[derive(Clone, Copy, Debug)]
 struct Part {
     pos: u64,
     end: u64,
+    busy: bool,
 }
 
 /// Nomi già promessi a download in corso, anche se il file non esiste ancora.
@@ -225,6 +227,8 @@ struct Shared {
     received: AtomicU64,
     cancel: Arc<AtomicBool>,
     failed: AtomicBool,
+    /// Connessioni ancora aperte: il server può rifiutarne alcune.
+    active: AtomicU32,
     temp: PathBuf,
 }
 
@@ -239,15 +243,22 @@ fn split(total: u64, count: u32) -> Vec<Part> {
             } else {
                 (i + 1) * size
             },
+            busy: true,
         })
         .collect()
 }
 
-/// La connessione libera prende la seconda metà della parte più lunga.
+/// Lavoro per una connessione libera: prima una parte rimasta senza
+/// connessione, altrimenti la seconda metà della parte più lunga.
 fn steal(parts: &mut Vec<Part>) -> Option<usize> {
+    if let Some(index) = parts.iter().position(|p| !p.busy && p.pos < p.end) {
+        parts[index].busy = true;
+        return Some(index);
+    }
     let (index, part) = parts
         .iter()
         .enumerate()
+        .filter(|(_, p)| p.busy)
         .max_by_key(|(_, p)| p.end - p.pos)?;
     let left = part.end - part.pos;
     if left < 2 * MIN_PART {
@@ -256,7 +267,11 @@ fn steal(parts: &mut Vec<Part>) -> Option<usize> {
     let middle = part.pos + left / 2;
     let end = part.end;
     parts[index].end = middle;
-    parts.push(Part { pos: middle, end });
+    parts.push(Part {
+        pos: middle,
+        end,
+        busy: true,
+    });
     Some(parts.len() - 1)
 }
 
@@ -279,17 +294,28 @@ fn left(shared: &Shared, index: usize) -> (u64, u64) {
     (parts[index].pos, parts[index].end)
 }
 
+/// Come è finita una parte.
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    Done,
+    /// Il server non vuole un'altra connessione o non risponde: la parte resta
+    /// alle altre connessioni.
+    Refused,
+    Stopped,
+}
+
 /// Scarica una parte fino alla fine, riprovando dal punto raggiunto.
-fn fetch(client: &Client, shared: &Shared, file: &mut File, index: usize) -> bool {
+/// Una connessione che non è l'ultima rinuncia subito a un rifiuto del server.
+fn fetch(client: &Client, shared: &Shared, file: &mut File, index: usize) -> Outcome {
     let mut attempts = 0;
     let mut buffer = vec![0; CHUNK];
     loop {
         let (pos, end) = left(shared, index);
         if pos >= end {
-            return true;
+            return Outcome::Done;
         }
         if shared.cancel.load(Ordering::Relaxed) || shared.failed.load(Ordering::Relaxed) {
-            return false;
+            return Outcome::Stopped;
         }
         let mut request = client
             .get(shared.plan.url.clone())
@@ -299,8 +325,8 @@ fn fetch(client: &Client, shared: &Shared, file: &mut File, index: usize) -> boo
             request = request.header(header::IF_RANGE, validator.clone());
         }
         let mut progressed = false;
+        let alone = shared.active.load(Ordering::Relaxed) <= 1;
         match request.send() {
-            // Un 200 vuol dire che il file è cambiato o il server ha smesso di dividere.
             Ok(response)
                 if response.status() == StatusCode::PARTIAL_CONTENT
                     && content_range(&response).map(|r| r.0) == Some(pos) =>
@@ -308,11 +334,11 @@ fn fetch(client: &Client, shared: &Shared, file: &mut File, index: usize) -> boo
                 let mut response = response;
                 loop {
                     if shared.cancel.load(Ordering::Relaxed) {
-                        return false;
+                        return Outcome::Stopped;
                     }
                     let (pos, end) = left(shared, index);
                     if pos >= end {
-                        return true;
+                        return Outcome::Done;
                     }
                     let room = (end - pos).min(CHUNK as u64) as usize;
                     let read = match response.read(&mut buffer[..room]) {
@@ -321,51 +347,60 @@ fn fetch(client: &Client, shared: &Shared, file: &mut File, index: usize) -> boo
                     };
                     // La parte può essersi accorciata mentre leggevamo.
                     let Some((at, keep)) = claim(shared, index, read) else {
-                        return true;
+                        return Outcome::Done;
                     };
                     let written = file
                         .seek(SeekFrom::Start(at))
                         .and_then(|_| file.write_all(&buffer[..keep]));
                     if written.is_err() {
                         shared.failed.store(true, Ordering::Relaxed);
-                        return false;
+                        return Outcome::Stopped;
                     }
                     shared.received.fetch_add(keep as u64, Ordering::Relaxed);
                     progressed = true;
                 }
             }
-            Ok(response) if response.status().is_client_error() => {
-                shared.failed.store(true, Ordering::Relaxed);
-                return false;
-            }
-            Ok(response) if response.status() == StatusCode::OK => {
-                shared.failed.store(true, Ordering::Relaxed);
-                return false;
+            // 403, 429, 503 o un 200 intero: troppe connessioni per questo server.
+            Ok(_) if !alone => return Outcome::Refused,
+            // Anche l'ultima connessione riceve un 4xx: il link non vale più.
+            Ok(response) if response.status().is_client_error() && attempts >= 1 => {
+                return Outcome::Refused;
             }
             _ => {}
         }
         attempts = if progressed { 0 } else { attempts + 1 };
         if attempts >= RETRIES {
-            return false;
+            return Outcome::Refused;
         }
         thread::sleep(Duration::from_millis(500 * attempts as u64 + 200));
     }
 }
 
-fn worker(client: Client, shared: Arc<Shared>, first: usize) -> bool {
+fn worker(client: Client, shared: Arc<Shared>, first: usize) {
     let Ok(mut file) = OpenOptions::new().write(true).open(&shared.temp) else {
-        shared.failed.store(true, Ordering::Relaxed);
-        return false;
+        // Senza file la parte passa alle altre connessioni.
+        if let Ok(mut parts) = shared.parts.lock() {
+            parts[first].busy = false;
+        }
+        shared.active.fetch_sub(1, Ordering::Relaxed);
+        return;
     };
     let mut index = first;
     loop {
-        if !fetch(&client, &shared, &mut file, index) {
-            return false;
-        }
-        let next = shared.parts.lock().ok().and_then(|mut p| steal(&mut p));
+        let outcome = fetch(&client, &shared, &mut file, index);
+        let mut parts = shared.parts.lock().unwrap_or_else(|e| e.into_inner());
+        parts[index].busy = false;
+        let next = (outcome == Outcome::Done)
+            .then(|| steal(&mut parts))
+            .flatten();
         match next {
             Some(next) => index = next,
-            None => return true,
+            None => {
+                // Chi esce lo dice sotto il lucchetto: nessuna parte resta orfana
+                // mentre un'altra connessione decide se fermarsi.
+                shared.active.fetch_sub(1, Ordering::Relaxed);
+                return;
+            }
         }
     }
 }
@@ -402,7 +437,7 @@ pub fn run(
         name.push(".aegis-part");
         PathBuf::from(name)
     };
-    let send = |received, state| {
+    let send = |received, state, connections| {
         report(Progress {
             path: path.clone(),
             received,
@@ -420,7 +455,7 @@ pub fn run(
     if prepared.is_err() {
         let _ = fs::remove_file(&temp);
         release(&path);
-        send(0, State::Failed);
+        send(0, State::Failed, connections);
         return;
     }
     let shared = Arc::new(Shared {
@@ -429,6 +464,7 @@ pub fn run(
         received: AtomicU64::new(0),
         cancel,
         failed: AtomicBool::new(false),
+        active: AtomicU32::new(connections),
         temp: temp.clone(),
     });
     let workers: Vec<_> = (0..connections as usize)
@@ -438,26 +474,54 @@ pub fn run(
         })
         .collect();
     let mut last = Instant::now();
+    let active = || shared.active.load(Ordering::Relaxed).max(1);
     while !workers.iter().all(|w| w.is_finished()) {
         thread::sleep(Duration::from_millis(100));
         if last.elapsed() >= Duration::from_millis(500) {
             last = Instant::now();
-            send(shared.received.load(Ordering::Relaxed), State::Running);
+            send(
+                shared.received.load(Ordering::Relaxed),
+                State::Running,
+                active(),
+            );
         }
     }
-    // Si aspettano tutti i thread, anche dopo il primo fallito.
-    let results: Vec<bool> = workers
-        .into_iter()
-        .map(|w| w.join().unwrap_or(false))
-        .collect();
-    let ok = results.into_iter().all(|ok| ok);
+    for worker in workers {
+        let _ = worker.join();
+    }
+    // Tutte rifiutate insieme: si riprova una volta con una connessione sola.
+    let orphan = shared.parts.lock().ok().and_then(|mut parts| {
+        let index = parts.iter().position(|p| p.pos < p.end)?;
+        parts[index].busy = true;
+        Some(index)
+    });
+    if let Some(index) = orphan
+        && !shared.cancel.load(Ordering::Relaxed)
+        && !shared.failed.load(Ordering::Relaxed)
+    {
+        shared.active.store(1, Ordering::Relaxed);
+        let (client, worker_shared) = (client.clone(), shared.clone());
+        let single = thread::spawn(move || worker(client, worker_shared, index));
+        while !single.is_finished() {
+            thread::sleep(Duration::from_millis(100));
+            if last.elapsed() >= Duration::from_millis(500) {
+                last = Instant::now();
+                send(shared.received.load(Ordering::Relaxed), State::Running, 1);
+            }
+        }
+        let _ = single.join();
+    }
     let received = shared.received.load(Ordering::Relaxed);
-    let complete = ok
+    let complete = !shared.failed.load(Ordering::Relaxed)
         && received == total
         && shared
             .parts
             .lock()
             .is_ok_and(|parts| parts.iter().all(|p| p.pos >= p.end));
+    // Byte tutti arrivati: scrittura su disco e cambio di nome possono durare.
+    if complete {
+        send(received, State::Running, 0);
+    }
     let state = if shared.cancel.load(Ordering::Relaxed) {
         State::Cancelled
     } else if complete {
@@ -478,7 +542,7 @@ pub fn run(
         let _ = fs::remove_file(&temp);
     }
     release(&path);
-    send(received, state);
+    send(received, state, connections);
 }
 
 #[cfg(test)]
@@ -504,12 +568,12 @@ mod tests {
         stream: TcpStream,
         body: &[u8],
         ranges: bool,
+        limit: usize,
         parts: &AtomicUsize,
         open: &AtomicUsize,
         peak: &AtomicUsize,
     ) {
         let now = open.fetch_add(1, Ordering::SeqCst) + 1;
-        peak.fetch_max(now, Ordering::SeqCst);
         let mut reader = BufReader::new(stream.try_clone().unwrap());
         let mut range = None;
         loop {
@@ -525,6 +589,15 @@ mod tests {
         let mut stream = stream;
         let head = match range.filter(|_| ranges) {
             Some((a, b)) => {
+                // Come i server che limitano le connessioni per indirizzo.
+                if (a, b) != (0, 0) && now > limit {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    open.fetch_sub(1, Ordering::SeqCst);
+                    return;
+                }
+                peak.fetch_max(now, Ordering::SeqCst);
                 if (a, b) != (0, 0) {
                     parts.fetch_add(1, Ordering::SeqCst);
                 }
@@ -546,12 +619,18 @@ mod tests {
                 body.len()
             ),
         };
+        peak.fetch_max(now, Ordering::SeqCst);
         let _ = stream.write_all(head.as_bytes());
         let _ = stream.write_all(body);
         open.fetch_sub(1, Ordering::SeqCst);
     }
 
     fn server(ranges: bool, size: usize) -> Server {
+        limited(ranges, size, usize::MAX)
+    }
+
+    /// `limit`: richieste di parti servite insieme, le altre ricevono 503.
+    fn limited(ranges: bool, size: usize, limit: usize) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/file.bin", listener.local_addr().unwrap());
         let body: Arc<Vec<u8>> = Arc::new((0..size).map(|i| (i * 31 % 251) as u8).collect());
@@ -562,7 +641,7 @@ mod tests {
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (b, p, o, k) = (b.clone(), p.clone(), open.clone(), k.clone());
-                thread::spawn(move || serve(stream, &b, ranges, &p, &o, &k));
+                thread::spawn(move || serve(stream, &b, ranges, limit, &p, &o, &k));
             }
         });
         Server {
@@ -605,6 +684,50 @@ mod tests {
             "connessioni insieme"
         );
         assert!(server.parts.load(Ordering::SeqCst) >= 8);
+        assert!(!dir.path().join("file.bin.aegis-part").exists());
+    }
+
+    /// Il server accetta solo 2 connessioni: il download finisce con quelle.
+    #[test]
+    fn refused_connections_leave_work_to_the_others() {
+        let server = limited(true, 12 * 1024 * 1024 + 7, 2);
+        let client = client().unwrap();
+        let request = request(&server.url);
+        let plan = probe(&client, &request, 0, 8).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = destination(&dir.path().join("file.bin")).unwrap();
+        let seen = Mutex::new(Vec::new());
+        run(client, plan, request, path.clone(), Arc::default(), |p| {
+            seen.lock().unwrap().push((p.state, p.connections))
+        });
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(seen.last().unwrap().0, State::Done);
+        assert_eq!(fs::read(&path).unwrap(), *server.body);
+        assert!(server.peak.load(Ordering::SeqCst) <= 2);
+        // La barra vede le connessioni che lavorano davvero, non le 8 chieste.
+        assert!(
+            seen.iter()
+                .any(|(s, c)| *s == State::Running && (1..=2).contains(c))
+        );
+    }
+
+    /// Nessuna parte accettata dopo la prova: fallisce, senza restare appeso.
+    #[test]
+    fn refusing_every_part_fails() {
+        let server = limited(true, 4 * 1024 * 1024, 0);
+        let client = client().unwrap();
+        let request = request(&server.url);
+        let plan = probe(&client, &request, 0, 4).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = destination(&dir.path().join("file.bin")).unwrap();
+        let last = Mutex::new(None);
+        let start = Instant::now();
+        run(client, plan, request, path.clone(), Arc::default(), |p| {
+            *last.lock().unwrap() = Some(p.state)
+        });
+        assert_eq!(*last.lock().unwrap(), Some(State::Failed));
+        assert!(start.elapsed() < Duration::from_secs(20));
+        assert!(!path.exists());
         assert!(!dir.path().join("file.bin.aegis-part").exists());
     }
 
@@ -664,23 +787,19 @@ mod tests {
 
     #[test]
     fn stealing_halves_the_longest_part() {
-        let mut parts = vec![
-            Part { pos: 10, end: 10 },
-            Part {
-                pos: 0,
-                end: 8 * MIN_PART,
-            },
-        ];
+        let part = |pos, end, busy| Part { pos, end, busy };
+        let mut parts = vec![part(10, 10, false), part(0, 8 * MIN_PART, true)];
         let index = steal(&mut parts).unwrap();
         assert_eq!(parts[1].end, 4 * MIN_PART);
         assert_eq!(
             (parts[index].pos, parts[index].end),
             (4 * MIN_PART, 8 * MIN_PART)
         );
-        let mut tiny = vec![Part {
-            pos: 0,
-            end: MIN_PART,
-        }];
+        // Una parte rimasta senza connessione passa prima di tutte.
+        parts[0] = part(0, 5, false);
+        assert_eq!(steal(&mut parts), Some(0));
+        assert!(parts[0].busy);
+        let mut tiny = vec![part(0, MIN_PART, true)];
         assert!(steal(&mut tiny).is_none());
     }
 
