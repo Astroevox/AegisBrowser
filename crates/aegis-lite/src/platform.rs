@@ -114,7 +114,7 @@ mod system {
         let view = builder.build_gtk(&fixed)?;
         if COMPACT.load(Ordering::Relaxed) {
             use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt};
-            if let Some(settings) = view.webview().settings() {
+            if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
                 settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
             }
         }

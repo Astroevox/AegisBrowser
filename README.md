@@ -126,7 +126,7 @@ Open `AegisBrowser-macos.dmg` and drag AegisBrowser to Applications. The app is 
 
 ## 🧩 Features
 
-The full list is for Windows. See [Linux and macOS](#-linux-and-macos) for what differs there.
+The full list is for Windows. The [feature table](#-linux-and-macos) shows what each system has.
 
 <table>
 <tr>
@@ -134,7 +134,10 @@ The full list is for Windows. See [Linux and macOS](#-linux-and-macos) for what 
 
 **Tabs and layout**
 - Vertical tabs, tab groups and split view
-- Side panel with notes, Discord, WhatsApp, Telegram and YouTube Music
+- Side panel with notes, Discord, WhatsApp, Telegram and YouTube Music: drag its edge to resize it (280–1000 px), add or remove sites and set each site's zoom in Settings
+- Address bar suggestions from bookmarks, history and open tabs, with site icons
+- Drop a link on the tab bar to open it in a new tab, or on the screen edge to open it in a new window
+- Tab preview on hover
 - Bookmarks bar with folders and hover preview
 
 **Privacy**
@@ -151,7 +154,8 @@ The full list is for Windows. See [Linux and macOS](#-linux-and-macos) for what 
 - Built-in password manager: encrypted on this device, asks before saving, fills only when you choose, password generator, CSV import and export
 - Animated download button with live progress and recent files
 - Multi-connection downloads on Windows: large files are split into parallel parts when the server supports it (8 connections by default, 1–32 in Settings), otherwise a normal single download
-- On-device English to Italian translation (Mozilla Bergamot)
+- On-device English to Italian translation (Mozilla Bergamot): the page text never leaves your PC
+- 16 page styles (night mode, warm light, large text, reading column…) and on-demand tools: clean link, QR code, page outline, reading time, video speed, mute
 - Dyslexia-friendly reading mode and read aloud
 - Chrome Web Store extensions (Manifest V3, experimental)
 - Import bookmarks from Chrome, Edge, Brave, Vivaldi, Opera, Firefox or an HTML file, and import tab sessions
@@ -159,6 +163,7 @@ The full list is for Windows. See [Linux and macOS](#-linux-and-macos) for what 
 
 **Look**
 - Light, dark and OLED black themes, accent colour, wallpaper, clock
+- The installed version is shown in Settings
 
 </td>
 </tr>
@@ -207,18 +212,41 @@ When a new version is out, Aegis shows a banner. Save your work and click **Scar
 
 ## 🐧 Linux and macOS
 
-These versions are smaller than the Windows one. They are tested automatically on GitHub's virtual machines, not yet on real hardware.
+These versions use WebKit instead of WebView2. They are tested automatically on GitHub's virtual machines at every change (blocking, translation, tools, styles, tab previews, downloads, resizing), not yet on real hardware.
 
-They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and one-click updates. Ads and trackers are blocked by WebKit with the same lists, limited to domain rules and simple cosmetic filters.
+| Feature | Windows | Linux | macOS |
+| --- | :---: | :---: | :---: |
+| Tabs, vertical tabs, groups, split view | ✅ | ✅ | ✅ |
+| Side panel, resizable, with custom sites | ✅ | ✅ | ✅ |
+| Address bar suggestions, link drop on tab bar and screen edge | ✅ | ✅ | ✅ |
+| Tab preview on hover | ✅ | ✅ | ✅ |
+| Bookmarks, history, bookmark import | ✅ | ✅ | ✅ |
+| Password manager | ✅ | ✅ | ✅ |
+| Ad and tracker blocking, per-site switch | ✅ | ✅ ¹ | ✅ ¹ |
+| Private windows | ✅ | ✅ | ✅ |
+| On-device translation | ✅ | ✅ | ✅ |
+| Page styles and on-demand tools | ✅ | ✅ | ✅ |
+| Reading mode | ✅ | ✅ | ✅ |
+| Read aloud | ✅ | — ² | ✅ |
+| Downloads with live progress | ✅ | ✅ | ✅ ³ |
+| Cancel a running download | ✅ | ✅ | — ³ |
+| Multi-connection downloads | ✅ | — | — |
+| Light mode (GPU off) | ✅ | ✅ (off by default) | — ⁴ |
+| Encrypted sync, themes, one-click signed updates | ✅ | ✅ | ✅ |
+| Chrome Web Store extensions | ✅ | — ⁵ | — ⁵ |
+| Blocked-request counter | ✅ | — ⁶ | — ⁶ |
+| Encrypted DNS (DoH) | ✅ | — ⁷ | — ⁷ |
+| Site permissions page, tab session import, profiles, crash reports | ✅ | — | — |
 
-| Not available yet | Other differences |
-| --- | --- |
-| Chrome Web Store extensions | Blocking starts once the lists are compiled, which can take a while on the first run |
-| On-device translation | Saved secrets use a key file in your user folder, weaker than Windows DPAPI |
-| Blocked-request counter | Each launch starts a new window process |
-| Site permissions and tab session import | |
-| Read aloud (Linux) | |
-| Encrypted DNS, profiles, crash reports | |
+1. WebKit content filters with the same lists, limited to domain rules and simple cosmetic filters. They are compiled on the first run and reused afterwards.
+2. WebKitGTK has no speech engine.
+3. macOS saves the file itself: progress is read from the file size and the download cannot be stopped from Aegis.
+4. macOS manages the GPU on its own.
+5. WebKit cannot load Chrome extensions.
+6. WebKit content filters do not report what they block.
+7. WebKit has no API to change the DNS resolver; use the one of your system.
+
+Other differences: saved secrets use a key file in your user folder, weaker than Windows DPAPI, and each launch starts a new window process.
 
 ## ⌨️ Keyboard shortcuts
 
