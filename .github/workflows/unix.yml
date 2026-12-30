@@ -2,7 +2,7 @@ name: Linux e macOS
 on:
   workflow_dispatch:
   push:
-    paths: ['crates/**', 'Cargo.lock', '.github/workflows/unix.yml']
+    paths: ['crates/**', 'vendor/**', 'Cargo.lock', '.github/workflows/unix.yml']
 jobs:
   linux:
     runs-on: ubuntu-22.04
