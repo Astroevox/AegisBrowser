@@ -74,6 +74,9 @@
     for (const [w, h] of [[1000, 700], [1270, 850], [1100, 760]]) {
       send('qaResize', w + ',' + h)
       await wait(2500)
+      // Un desktop vero ricalcola il layout più volte: qui lo si forza.
+      send('qaRelayout')
+      await wait(1500)
       const page = await probe('[innerWidth, innerHeight]')
       const near = (a, b) => Math.abs(a - b) <= 2
       const inset = (k) =>

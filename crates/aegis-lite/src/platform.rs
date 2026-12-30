@@ -13,6 +13,14 @@ pub fn blocking() -> bool {
     ACTIVE.load(Ordering::Relaxed)
 }
 
+/// Fa ricalcolare il layout del contenitore delle viste, come succede quando il
+/// gestore delle finestre ingrandisce o ridisegna la finestra. Solo diagnostica.
+#[cfg(feature = "qa")]
+pub fn relayout() {
+    #[cfg(target_os = "linux")]
+    system::relayout();
+}
+
 #[cfg(target_os = "linux")]
 mod system {
     use super::*;
@@ -44,6 +52,15 @@ mod system {
             hold.show_all();
         }
         FIXED.with(|slot| *slot.borrow_mut() = Some(fixed));
+    }
+
+    #[cfg(feature = "qa")]
+    pub fn relayout() {
+        FIXED.with(|slot| {
+            if let Some(fixed) = slot.borrow().as_ref() {
+                fixed.queue_resize();
+            }
+        });
     }
 
     pub fn attach(builder: WebViewBuilder<'_>, _window: &Window) -> wry::Result<WebView> {
