@@ -154,14 +154,17 @@
     check('anteprima della scheda', /^data:image\/png;base64,/.test(shot || ''))
 
     check('pulsante traduci', !$('#translate').hidden)
+    const before = await probe('document.body.innerText')
     translateLocal(current())
-    const translated = await until(
-      () => probe('document.body.innerText').then((t) => /esempio|dominio/i.test(t) && t),
-      120,
+    await until(() => !current().job, 120)
+    const translated = await probe('document.body.innerText')
+    say({ before: before.slice(0, 200), translated: translated.slice(0, 200) })
+    check(
+      'traduzione locale',
+      !!current().translated && !/This domain is for use/.test(translated) && /dominio/i.test(translated),
     )
-    say({ translated: (translated || '').slice(0, 120) })
-    check('traduzione locale', !!translated)
-    if (!translated) say({ translationError: current().translationError || 'nessuna risposta' })
+    if (!current().translated)
+      say({ translationError: current().translationError || 'nessuna risposta' })
 
     if (document.body.classList.contains('os-linux')) {
       let status = null
@@ -192,6 +195,7 @@
         40,
       )
       check('download avviato', !!running)
+      if (!running) say({ downloads: seen, url: current().url })
       if (running) {
         send('downloadCancel', String(running.key))
         const stopped = await until(
