@@ -42,10 +42,14 @@ async function run() {
     head.writeUInt16LE(sizes.length, 4)
     let offset = head.length
     const icons = [head]
+    // Logo ufficiale: il segno della barra, bianco su sfondo trasparente.
+    // La variante nera serve sugli sfondi chiari.
     for (const [width, height, file] of [
       ...sizes.map((n) => [n, n, null]),
       [492, 942, 'panel'],
       [165, 165, 'badge'],
+      [512, 512, 'logo-white'],
+      [512, 512, 'logo-black'],
     ]) {
       const result = await page.evaluate(
         ([w, h, file]) => {
@@ -56,50 +60,33 @@ async function run() {
           const paths = [...icon('logo').querySelectorAll('path')].map(
             (e) => new Path2D(e.getAttribute('d')),
           )
-          const mark = (x, y, n, color, accent) => {
+          // Il disegno è già centrato nel riquadro 24×24 (x 1–23, y 3–21).
+          const mark = (x, y, n, color) => {
             c.save()
             c.translate(x - n / 2, y - n / 2)
             c.scale(n / 24, n / 24)
             c.fillStyle = color
-            c.fill(paths[0])
-            c.fillStyle = accent
-            c.fill(paths[1])
+            for (const path of paths) c.fill(path)
             c.restore()
           }
           if (file === 'panel') {
             c.fillStyle = '#17191e'
             c.fillRect(0, 0, w, h)
-            mark(91, 104, 75, 'white', '#88b4ff')
+            mark(91, 104, 75, 'white')
             c.fillStyle = '#fafafa'
             c.font = '600 58px "Segoe UI"'
             c.fillText('Aegis', 149, 122)
-            mark(246, 672, 618, '#242932', '#88b4ff')
+            mark(246, 672, 618, '#242932')
+          } else if (file === 'badge') {
+            // Le bitmap di Inno non hanno trasparenza: fondo della procedura scura.
+            c.fillStyle = '#202020'
+            c.fillRect(0, 0, w, h)
+            mark(w / 2, h / 2, w * 0.72, 'white')
           } else {
-            const inset = file ? 0.1 : 0.03
-            if (file) {
-              c.fillStyle = '#202020'
-              c.fillRect(0, 0, w, h)
-            }
-            c.fillStyle = '#24344c'
-            c.beginPath()
-            c.roundRect(
-              w * inset,
-              w * inset,
-              w * (1 - 2 * inset),
-              w * (1 - 2 * inset),
-              w * 0.215,
-            )
-            c.fill()
-            mark(
-              w / 2,
-              h * 0.48,
-              w * (file ? 0.61 : 0.76),
-              '#ffffff',
-              '#8abdff',
-            )
+            mark(w / 2, h / 2, w, file === 'logo-black' ? 'black' : 'white')
           }
           let pixels = ''
-          if (file) {
+          if (file === 'panel' || file === 'badge') {
             const rgba = c.getImageData(0, 0, w, h).data
             for (let i = 0; i < rgba.length; i += 16384)
               pixels += String.fromCharCode(...rgba.subarray(i, i + 16384))
@@ -109,12 +96,14 @@ async function run() {
         [width, height, file],
       )
       const png = Buffer.from(result.png, 'base64')
-      if (file) {
+      if (file === 'panel' || file === 'badge') {
         fs.writeFileSync(
           'installer/' + file + '.bmp',
           bitmap(width, height, Buffer.from(result.pixels, 'base64')),
         )
-        fs.writeFileSync('target/ui-qa/installer-' + file + '.png', png)
+      } else if (file) {
+        fs.writeFileSync('docs/' + file + '.png', png)
+        if (file === 'logo-white') fs.writeFileSync('crates/aegis-lite/packaging/aegis.png', png)
       } else {
         const i = 6 + sizes.indexOf(width) * 16
         head[i] = head[i + 1] = width % 256
@@ -126,6 +115,20 @@ async function run() {
         icons.push(png)
       }
     }
+    // Versioni vettoriali delle due varianti.
+    const shapes = await page.evaluate(() =>
+      [...icon('logo').querySelectorAll('path')].map((e) => e.getAttribute('d')),
+    )
+    for (const [name, color] of [
+      ['logo-white', '#ffffff'],
+      ['logo-black', '#000000'],
+    ])
+      fs.writeFileSync(
+        'docs/' + name + '.svg',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+          shapes.map((d) => `<path fill="${color}" d="${d}"/>`).join('') +
+          '</svg>\n',
+      )
     fs.writeFileSync('installer/aegis.ico', Buffer.concat(icons))
   } finally {
     await browser.close()

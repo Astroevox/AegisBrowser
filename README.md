@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="crates/aegis-lite/packaging/aegis.png" alt="AegisBrowser logo" width="96">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/logo-black.svg">
+  <img src="docs/logo-white.svg" alt="AegisBrowser logo" width="96">
+</picture>
 
 # AegisBrowser
 

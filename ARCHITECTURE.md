@@ -1,5 +1,10 @@
 # AegisBrowser
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/logo-black.svg">
+  <img src="docs/logo-white.svg" alt="Logo di AegisBrowser" width="64">
+</picture>
+
 `main.rs` avvia il programma, `app.rs` tiene stato ed eventi, `commands.rs` i comandi tipizzati della barra, `page.rs` le viste. `popup.rs`, `blocker.rs`, `update.rs` e `session_mode.rs` contengono le funzioni omonime. La diagnostica (`qa.rs`) è compilata solo con la feature `qa`. Ogni finestra aggiuntiva è un processo separato sullo stesso profilo WebView2.
 
 Il passaggio a schermo intero parte dall’evento ContainsFullScreenElementChanged del controllo WebView2 della scheda attiva. La finestra Tao usa il monitor corrente e conserva il posizionamento precedente. La WebView della barra viene nascosta e la pagina occupa l’intera area client. La modalità F11 e quella del documento sono distinte.
@@ -29,6 +34,8 @@ La WebView della barra copre tutta la finestra; le pagine stanno sopra, rientrat
 ## Applicazione distribuita su Windows
 
 Il pacchetto creato da setup.iss installa il binario aegis-desktop con il nome aegis-browser.exe.
+
+Il logo è il segno `logo` di `icons.js`. Quello ufficiale è bianco su sfondo trasparente (`docs/logo-white.svg`/`.png`); la variante nera (`docs/logo-black.*`) serve sugli sfondi chiari. `node installer/branding.cjs` ricava dallo stesso disegno `installer/aegis.ico`, `installer/badge.bmp`, `installer/panel.bmp`, `crates/aegis-lite/packaging/aegis.png` e le due varianti.
 
 | Componente | Responsabilità | Verifica |
 | --- | --- | --- |
