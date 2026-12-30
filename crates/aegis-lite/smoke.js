@@ -189,13 +189,13 @@
         seen.push(item)
         event(item)
       }
-      go('https://proof.ovh.net/files/1Gb.dat')
+      go('https://speed.cloudflare.com/__down?bytes=1000000000')
       const running = await until(
         () => seen.find((x) => x.state === 'running' && x.received > 0),
         40,
       )
       check('download avviato', !!running)
-      if (!running) say({ downloads: seen, url: current().url })
+      if (!running) say({ downloads: seen, url: current().url, page: await probe('location.href') })
       if (running) {
         send('downloadCancel', String(running.key))
         const stopped = await until(
