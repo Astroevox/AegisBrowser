@@ -69,6 +69,23 @@
     check('menu sopra la pagina', !!menuActive)
     dismiss()
 
+    // Barra e pagina seguono la finestra quando cambia misura, anche oltre
+    // quella iniziale (1240×820): prima restavano alla prima dimensione.
+    for (const [w, h] of [[1000, 700], [1270, 850], [1100, 760]]) {
+      send('qaResize', w + ',' + h)
+      await wait(2500)
+      const page = await probe('[innerWidth, innerHeight]')
+      const near = (a, b) => Math.abs(a - b) <= 2
+      const inset = (k) =>
+        parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--in-' + k)) || 0
+      const want = [w - inset('left') - inset('right'), h - 88 - inset('top')]
+      say({ resize: [w, h], bar: [innerWidth, innerHeight], page, want })
+      check(
+        'misura ' + w + '×' + h,
+        near(innerWidth, w) && near(innerHeight, h) && near(page[0], want[0]) && near(page[1], want[1]),
+      )
+    }
+
     for (const id of ['verticalFlag', 'barFlag']) {
       const box = document.getElementById(id)
       box.checked = true

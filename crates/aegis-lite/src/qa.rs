@@ -46,6 +46,17 @@ pub fn command(app: &mut App, name: &str, id: u64, value: &str, flow: &mut Contr
                 });
             }
         }
+        // Ridimensiona la finestra come farebbe il gestore delle finestre.
+        "qaResize" => {
+            if let Some((w, h)) = value.split_once(',')
+                && let (Ok(w), Ok(h)) = (w.parse::<f64>(), h.parse::<f64>())
+            {
+                app.win.set_inner_size(tao::dpi::LogicalSize::new(
+                    w.clamp(640., 4000.),
+                    h.clamp(460., 3000.),
+                ));
+            }
+        }
         "qaRules" => app.script(&format!("window.qaAnswer({})", crate::platform::blocking())),
         "qaQuit" => *flow = ControlFlow::Exit,
         _ => return false,
