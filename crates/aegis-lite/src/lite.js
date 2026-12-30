@@ -6,7 +6,9 @@
   const unavailable = (i) => missing.includes(addonDefs[i]?.[2])
   const renamed = { Estensioni: 'Strumenti', 'Gestisci estensioni': 'Gestisci strumenti' }
   labels.extensions = 'Strumenti'
-  $('[data-mode="extensions"]').textContent = 'Strumenti'
+  // Solo il testo: l'icona del pulsante resta.
+  for (const node of $('[data-mode="extensions"]').childNodes)
+    if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) node.textContent = 'Strumenti'
   $('#addons').title = 'Strumenti'
   $('#searchAddons').placeholder = $('#searchAddons').ariaLabel = 'Cerca strumenti'
   for (const b of document.querySelectorAll('#actionList [data-action-pin]'))
