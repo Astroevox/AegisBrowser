@@ -110,6 +110,99 @@
     select(pages[0].id)
     await wait(3000)
     check('ritorno alla prima scheda', current().url.includes('example.org'))
+
+    // Funzioni portate da Windows: stili, strumenti, anteprime, traduzione.
+    const until = async (test, seconds) => {
+      for (let i = 0; i < seconds * 2; i++) {
+        const value = await test()
+        if (value) return value
+        await wait(500)
+      }
+      return null
+    }
+    await wait(5000)
+    const mono = 1 << 6
+    send('styles', String(mono))
+    await wait(1500)
+    const probeMask = `["links","reading","motion","focus","night","warm","mono","large","column","images","ads","cinema","font","wrap","printlinks","contrast"].reduce((mask,n,i)=>
+      mask | ((getComputedStyle(document.documentElement).getPropertyValue('--aegis-'+n).trim()==='1') << i),0)`
+    check('stile applicato alla pagina', ((await probe(probeMask)) & mono) === mono)
+    send('styles', String(styleMask))
+    await wait(1500)
+    check('stile tolto', ((await probe(probeMask)) & mono) === 0)
+
+    const results = {}
+    const utility = utilityResult
+    utilityResult = (source, request, data) => (results[request] = data)
+    send('utility', JSON.stringify([901, 'stats', 0]))
+    send('utility', JSON.stringify([902, 'qr', 0]))
+    await until(() => results[901] && results[902], 20)
+    utilityResult = utility
+    say({ utility: results[901] })
+    check('strumento statistiche', results[901] && typeof results[901] === 'object')
+    check('codice QR', Array.isArray(results[902]) && results[902].length >= 21)
+
+    let shot = null
+    const thumbnail = studio.thumbnail
+    studio.thumbnail = (key, data) => {
+      shot = data
+      thumbnail(key, data)
+    }
+    send('thumb')
+    await until(() => shot, 20)
+    studio.thumbnail = thumbnail
+    check('anteprima della scheda', /^data:image\/png;base64,/.test(shot || ''))
+
+    check('pulsante traduci', !$('#translate').hidden)
+    translateLocal(current())
+    const translated = await until(
+      () => probe('document.body.innerText').then((t) => /esempio|dominio/i.test(t) && t),
+      120,
+    )
+    say({ translated: (translated || '').slice(0, 120) })
+    check('traduzione locale', !!translated)
+    if (!translated) say({ translationError: current().translationError || 'nessuna risposta' })
+
+    if (document.body.classList.contains('os-linux')) {
+      let status = null
+      const engine = engineStatus
+      engineStatus = (...args) => {
+        status = args
+        engine(...args)
+      }
+      send('compact', 'on')
+      await until(() => status, 10)
+      check('modalità leggera salvata', status?.[1] === true && status?.[2] === false)
+      status = null
+      send('compact', 'off')
+      await until(() => status, 10)
+      check('modalità leggera tolta', status?.[1] === false)
+      engineStatus = engine
+
+      // Un file grande, annullato mentre arriva.
+      const seen = []
+      const event = downloadEvent
+      downloadEvent = (item) => {
+        seen.push(item)
+        event(item)
+      }
+      go('https://proof.ovh.net/files/1Gb.dat')
+      const running = await until(
+        () => seen.find((x) => x.state === 'running' && x.received > 0),
+        40,
+      )
+      check('download avviato', !!running)
+      if (running) {
+        send('downloadCancel', String(running.key))
+        const stopped = await until(
+          () => seen.find((x) => x.key === running.key && x.state !== 'running'),
+          20,
+        )
+        say({ download: stopped?.state || 'nessuna risposta' })
+        check('download annullato', stopped?.state === 'cancelled')
+      }
+      downloadEvent = event
+    }
   } catch (error) {
     check('errore: ' + error, false)
   }

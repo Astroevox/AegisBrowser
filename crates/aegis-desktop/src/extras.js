@@ -212,7 +212,8 @@ function downloadStatus(x, full = false) {
 
 function downloadAction(item) {
   if (item.state === 'done') return () => send('downloadReveal', item.path)
-  if (item.state === 'running' && !document.body.classList.contains('lite'))
+  // Su macOS il download appartiene al sistema e non si può fermare.
+  if (item.state === 'running' && !document.body.classList.contains('os-macos'))
     return () => send('downloadCancel', String(item.key))
   return null
 }

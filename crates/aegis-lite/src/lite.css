@@ -1,8 +1,5 @@
 /* Funzioni non disponibili fuori da Windows. */
-body.lite #addons,
-body.lite #pins,
 body.lite #chromeStore,
-body.lite #translate,
 body.lite #shieldCount,
 body.lite #privacyTotal,
 body.lite #privacy .big + p,
@@ -11,16 +8,20 @@ body.lite #privacy h3,
 body.lite #privacyPermissions,
 body.lite #blockedTotal,
 body.lite label:has(#importSettings),
-body.lite label:has(#targetLang),
-body.lite label:has(#compactFlag),
 body.lite label:has(#permissionSettings),
 body.lite [data-mode='sessions'],
-body.lite [data-mode='extensions'] {
+/* Strumenti sì, estensioni di Chrome no: WebKit non le carica. */
+body.lite #extensions .mvHeader,
+body.lite #mvList,
+body.lite #extensions .storeLinks,
+body.lite #mvStatus,
+body.lite #retryStore,
+body.lite #styleWarning {
   display: none !important;
 }
-/* Le prime due voci di Generali sono nascoste: la terza apre il riquadro. */
-body.lite label:has(#targetLang) + label {
-  border-top: 0;
+/* La GPU si spegne solo con WebKitGTK; macOS decide da sé. */
+body.os-macos label:has(#compactFlag) {
+  display: none !important;
 }
 body.os-linux #speak {
   display: none !important;

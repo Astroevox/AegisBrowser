@@ -30,7 +30,8 @@ const localExtensions = {
     const el = $('#addons')
     const on = !!p.extensionProfile && !!p.url
     el.classList.toggle('hasLocal', on)
-    el.title = on ? 'Estensioni · Profilo separato' : 'Estensioni'
+    const name = document.body.classList.contains('lite') ? 'Strumenti' : 'Estensioni'
+    el.title = on ? name + ' · Profilo separato' : name
     el.ariaLabel = el.title
   },
   request(op, id = '') {

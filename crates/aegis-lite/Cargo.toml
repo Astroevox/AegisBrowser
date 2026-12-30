@@ -15,6 +15,7 @@ base64 = "0.22.1"
 dirs = "6"
 lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
 psl = "2"
+qrcodegen = "1.8.0"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
 ring = "0.17.14"
 serde = { workspace = true, features = ["derive"] }
@@ -32,11 +33,14 @@ rfd = { version = "0.15.4", default-features = false }
 rfd = { version = "0.15.4", default-features = false, features = ["gtk3"] }
 gtk = "0.18"
 webkit2gtk = { version = "2.0", features = ["v2_38"] }
+# PNG per le anteprime delle schede.
+cairo-rs = { version = "0.18", features = ["png"] }
 webkit2gtk-sys = { version = "2.0", features = ["v2_38"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 muda = "0.17"
+objc2-app-kit = "0.3"
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-web-kit = "0.3"

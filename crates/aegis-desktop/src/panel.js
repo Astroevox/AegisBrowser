@@ -257,9 +257,11 @@ function renderPanel(root, data, emit) {
       box = elem('input'),
       empty = elem('p', 'translateHint', 'Nessun risultato')
     search.append(icon('search'), box)
-    box.placeholder = 'Cerca estensioni'
+    // Su Linux e macOS ci sono solo gli strumenti di Aegis.
+    const heading = data.extra?.heading || 'Estensioni'
+    box.placeholder = 'Cerca ' + heading.toLowerCase()
     box.setAttribute('aria-label', box.placeholder)
-    root.append(elem('h3', '', 'Estensioni'), search, wrap)
+    root.append(elem('h3', '', heading), search, wrap)
     const entries = data.items
       .filter((r) => Number.isInteger(r.pin))
       .map((r) => {

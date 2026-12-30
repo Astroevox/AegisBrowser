@@ -6,6 +6,10 @@ mod address;
 mod blocker;
 #[path = "../../aegis-desktop/src/bookmarks.rs"]
 mod bookmarks;
+// Fogli di stile degli strumenti: qui si iniettano, senza estensioni.
+#[allow(dead_code)]
+#[path = "../../aegis-desktop/src/extensions.rs"]
+mod extensions;
 #[path = "../../aegis-desktop/src/layout.rs"]
 mod layout;
 #[path = "../../aegis-desktop/src/lists.rs"]
@@ -26,8 +30,12 @@ mod shell_page;
 mod shell_profile;
 #[path = "../../aegis-desktop/src/sync.rs"]
 mod sync;
+#[path = "../../aegis-desktop/src/translation.rs"]
+mod translation;
 #[path = "../../aegis-desktop/src/update.rs"]
 mod update;
+#[path = "../../aegis-desktop/src/utilities.rs"]
+mod utilities;
 
 pub(crate) use address::{allowed, external, shell_origin};
 use blocker::Blocker;
@@ -72,6 +80,10 @@ pub(crate) enum Msg {
     /// Larghezza in px CSS che chiede la pagina del pannello laterale.
     SideFit(f64),
     SideLoaded,
+    /// Pagina caricata: si applicano stili degli strumenti e lingua.
+    Loaded(u64),
+    /// Testo estratto da tradurre.
+    Segments(u64, u64, Vec<String>),
     Update(update::Event),
     /// Risposta pronta per la barra, composta solo da codice e JSON.
     Script(String),
@@ -136,6 +148,7 @@ pub(crate) enum DownloadState {
     Running,
     Done,
     Failed,
+    Cancelled,
 }
 
 fn download_folder() -> PathBuf {
@@ -150,6 +163,8 @@ fn can_reveal(folder: &Path, path: &Path) -> bool {
 struct DownloadQueue {
     next: u64,
     active: HashMap<PathBuf, u64>,
+    /// Annullati dalla persona: il loro errore non è un errore.
+    cancelled: HashSet<u64>,
 }
 
 impl DownloadQueue {
@@ -172,6 +187,12 @@ impl DownloadQueue {
         let (path, key) = self.active.remove_entry(path?)?;
         Some((key, path))
     }
+
+    fn path_of(&self, key: u64) -> Option<PathBuf> {
+        self.active
+            .iter()
+            .find_map(|(path, &k)| (k == key).then(|| path.clone()))
+    }
 }
 
 struct App {
@@ -185,6 +206,8 @@ struct App {
     /// Zoom del pannello scelto dalla persona; `None` lo adatta alla pagina.
     side_zoom: Option<f64>,
     side_scale: f64,
+    /// Strumenti di stile attivi, uno per bit come su Windows.
+    style_mask: u16,
     panel: Option<native_panel::Panel>,
     current: u64,
     insets: Layout,
@@ -299,9 +322,11 @@ impl App {
                 let mut code = format!("update({id},'url',{});", json!(url));
                 if matches!(event, PageLoadEvent::Finished) {
                     code.push_str(&format!("update({id},'visited',true);"));
-                    if id == SIDE {
-                        let _ = load.send_event(Msg::SideLoaded);
-                    }
+                    let _ = load.send_event(if id == SIDE {
+                        Msg::SideLoaded
+                    } else {
+                        Msg::Loaded(id)
+                    });
                 }
                 let _ = load.send_event(Msg::PageUpdate(id, code));
             })
@@ -336,6 +361,8 @@ impl App {
                     if let Some((key, path)) = finished.borrow_mut().finish(target.as_deref()) {
                         let state = if ok {
                             DownloadState::Done
+                        } else if finished.borrow_mut().cancelled.remove(&key) {
+                            DownloadState::Cancelled
                         } else {
                             DownloadState::Failed
                         };
@@ -604,6 +631,7 @@ impl App {
         let view = self.views.get(&id);
         match name.as_str() {
             "ready" => {
+                self.script(&compact_status(&self.dir, false));
                 self.updater.check(&self.proxy, false);
                 for url in std::mem::take(&mut self.waiting) {
                     self.script(&format!("add({})", json!(url)));
@@ -718,12 +746,78 @@ impl App {
                 }
             }
             "memory" => self.saver = value == "on",
+            // Strumenti della pagina: fogli di stile e comandi su richiesta.
+            "styles" => {
+                if let Ok(mask) = value.parse::<u16>() {
+                    self.style_mask = mask;
+                    let change = extensions::apply(mask);
+                    for view in self.views.values() {
+                        let _ = view.evaluate_script(&change);
+                    }
+                }
+            }
+            "utility" if self.current == id => {
+                if let Some(view) = view {
+                    utilities::run(view, id, self.proxy.clone(), &value);
+                }
+            }
+            // Traduzione locale, con lo stesso motore della versione Windows.
+            "extract" => {
+                if let (Some(view), Ok(job)) = (view, value.parse::<u64>()) {
+                    translation::extract(view, self.proxy.clone(), id, job);
+                }
+            }
+            "translated" => {
+                if let Some(view) = view {
+                    translation::write(view, &value);
+                }
+            }
+            "original" => {
+                if let (Some(view), Ok(job)) = (view, value.parse::<u64>()) {
+                    let _ = view.evaluate_script(&format!("window.__aegisPage?.({job},-1,[])"));
+                }
+            }
             "idle" => self.idle(id),
             "updateCheck" => self.updater.check(&self.proxy, true),
             "updateInstall" => self.updater.install(&self.proxy, &value),
             "newWindow" => self.spawn(false, &value),
             "privateWindow" => self.spawn(true, &value),
             "downloadReveal" => self.reveal(&value),
+            "downloadCancel" => {
+                let path = value
+                    .parse()
+                    .ok()
+                    .and_then(|key| self.downloads.borrow().path_of(key).map(|p| (key, p)));
+                if let Some((key, path)) = path {
+                    self.downloads.borrow_mut().cancelled.insert(key);
+                    if !platform::cancel_download(&path) {
+                        self.downloads.borrow_mut().cancelled.remove(&key);
+                    }
+                }
+            }
+            "thumb" if id == self.current => {
+                if let Some(view) = view {
+                    let reply = self.proxy.clone();
+                    platform::snapshot(view, move |png| {
+                        if let Some(png) = png.filter(|p| p.len() < 4 * 1024 * 1024) {
+                            use base64::Engine as _;
+                            let data = format!(
+                                "data:image/png;base64,{}",
+                                base64::engine::general_purpose::STANDARD.encode(png)
+                            );
+                            let _ = reply.send_event(Msg::Script(format!(
+                                "studio.thumbnail({id},{})",
+                                json!(data)
+                            )));
+                        }
+                    });
+                }
+            }
+            "compact" => {
+                let failed = !matches!(value.as_str(), "on" | "off")
+                    || compact_save(&self.dir, value == "on").is_err();
+                self.script(&compact_status(&self.dir, failed));
+            }
             "bookmarkSources" => {
                 self.sources = bookmarks::discover();
                 self.script(&format!("studio.sources({})", json!(&self.sources)));
@@ -828,6 +922,10 @@ impl App {
                 }
             }
             Msg::Download(key, path, state) => {
+                if state == DownloadState::Cancelled {
+                    // Il file a metà non serve a nessuno.
+                    let _ = std::fs::remove_file(&path);
+                }
                 let size = std::fs::metadata(&path).map_or(0, |m| m.len());
                 #[cfg(not(target_os = "linux"))]
                 self.poll_download(key, &path, state);
@@ -842,6 +940,21 @@ impl App {
                 ));
             }
             Msg::SideLoaded => self.side_refit(),
+            Msg::Loaded(source) => {
+                if let Some(view) = self.views.get(&source) {
+                    let _ = view.evaluate_script(&extensions::page_styles());
+                    let _ = view.evaluate_script(&extensions::apply(self.style_mask));
+                    translation::detect(view, self.proxy.clone(), source);
+                }
+            }
+            Msg::Segments(source, job, text) => {
+                if self.views.contains_key(&source) {
+                    self.script(&format!(
+                        "translateSegments({source},{job},{})",
+                        json!(text)
+                    ));
+                }
+            }
             Msg::SideFit(need) => {
                 if let Some((_, view)) = &self.side
                     && self.side_zoom.is_none()
@@ -926,6 +1039,9 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
     };
     let dir = data_dir();
     std::fs::create_dir_all(&dir)?;
+    let compact = compact_selected(&dir);
+    let _ = COMPACT_ACTIVE.set(compact);
+    platform::set_compact(compact);
     let builder = WindowBuilder::new()
         .with_title(if mode == Mode::Private {
             "AegisBrowser — Privata"
@@ -947,14 +1063,23 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         .with_bounds(full(&win))
         .with_incognito(mode == Mode::Private)
         .with_custom_protocol("aegis".into(), move |_, request| {
-            let found = request.uri().path() == "/";
-            let body = if found { html.clone() } else { String::new() };
+            let path = request.uri().path();
+            // Oltre al documento, i file del traduttore locale.
+            let (body, kind) = if path == "/" {
+                (html.clone().into_bytes(), "text/html; charset=utf-8")
+            } else {
+                (
+                    translation::asset(path).to_vec(),
+                    "application/octet-stream",
+                )
+            };
+            let found = !body.is_empty();
             wry::http::Response::builder()
                 .status(if found { 200 } else { 404 })
-                .header("content-type", "text/html; charset=utf-8")
+                .header("content-type", kind)
                 .header("content-security-policy", shell_page::CSP)
                 .header("cache-control", "no-store")
-                .body(std::borrow::Cow::Owned(body.into_bytes()))
+                .body(std::borrow::Cow::Owned(body))
                 .unwrap_or_default()
         })
         .with_url("aegis://localhost/")
@@ -975,6 +1100,7 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         side: None,
         side_zoom: None,
         side_scale: 1.,
+        style_mask: 0,
         panel: None,
         current: 0,
         insets: Layout::default(),
@@ -1073,6 +1199,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     })
 }
 
+/// Modalità leggera scelta all'avvio di questo processo.
+static COMPACT_ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// La modalità leggera si attiva con un file: assente vuol dire GPU accesa.
+fn compact_selected(dir: &Path) -> bool {
+    cfg!(target_os = "linux") && dir.join("engine-compact").is_file()
+}
+
+fn compact_save(dir: &Path, on: bool) -> std::io::Result<()> {
+    let flag = dir.join("engine-compact");
+    if on {
+        std::fs::write(flag, b"")
+    } else if flag.exists() {
+        std::fs::remove_file(flag)
+    } else {
+        Ok(())
+    }
+}
+
+fn compact_status(dir: &Path, failed: bool) -> String {
+    let active = COMPACT_ACTIVE.get().copied().unwrap_or(false);
+    format!("engineStatus({active},{},{failed})", compact_selected(dir))
+}
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("Impossibile avviare AegisBrowser: {error}");
@@ -1093,6 +1243,25 @@ fn repeated_downloads_keep_distinct_files_and_ids() {
     assert_eq!(queue.finish(Some(&second)), Some((b, second)));
     assert_eq!(queue.finish(Some(&first)), Some((a, first.clone())));
     assert!(queue.finish(Some(&first)).is_none());
+}
+
+#[test]
+fn cancelled_download_is_found_by_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut queue = DownloadQueue::default();
+    let (key, path) = queue.start(dir.path(), "video.mp4").unwrap();
+    assert_eq!(queue.path_of(key), Some(path));
+    assert_eq!(queue.path_of(key + 1), None);
+}
+
+#[test]
+fn compact_flag_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    compact_save(dir.path(), true).unwrap();
+    assert_eq!(compact_selected(dir.path()), cfg!(target_os = "linux"));
+    compact_save(dir.path(), false).unwrap();
+    compact_save(dir.path(), false).unwrap();
+    assert!(!compact_selected(dir.path()));
 }
 
 #[test]

@@ -6,6 +6,12 @@ use wry::{WebView, WebViewBuilder};
 
 /// Vero da quando il motore ha accettato le regole.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Modalità leggera: le viste create da qui in poi non usano la GPU (Linux).
+static COMPACT: AtomicBool = AtomicBool::new(false);
+
+pub fn set_compact(on: bool) {
+    COMPACT.store(on, Ordering::Relaxed);
+}
 
 /// Impronta delle regole compilate per ultime, accanto all'archivio di WebKit.
 /// Se le regole non cambiano si carica la versione già compilata: compilarle
@@ -73,6 +79,8 @@ mod system {
         static FIXED: RefCell<Option<gtk::Fixed>> = const { RefCell::new(None) };
         static VIEWS: RefCell<Vec<webkit2gtk::UserContentManager>> = const { RefCell::new(Vec::new()) };
         static FILTER: RefCell<*mut ffi::WebKitUserContentFilter> = const { RefCell::new(ptr::null_mut()) };
+        /// Download in corso per percorso finale: servono per annullarli.
+        static DOWNLOADS: RefCell<std::collections::HashMap<PathBuf, webkit2gtk::Download>> = RefCell::default();
     }
 
     /// Le viste stanno in un `Fixed` dentro una finestra di scorrimento, che non
@@ -103,7 +111,58 @@ mod system {
         let fixed = FIXED
             .with(|slot| slot.borrow().clone())
             .ok_or(wry::Error::UnsupportedWindowHandle)?;
-        builder.build_gtk(&fixed)
+        let view = builder.build_gtk(&fixed)?;
+        if COMPACT.load(Ordering::Relaxed) {
+            use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt};
+            if let Some(settings) = view.webview().settings() {
+                settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+            }
+        }
+        Ok(view)
+    }
+
+    /// Annulla un download in corso. Falso se WebKit non lo conosce più.
+    pub fn cancel_download(path: &Path) -> bool {
+        use webkit2gtk::DownloadExt;
+        DOWNLOADS
+            .with(|map| map.borrow_mut().remove(path))
+            .map(|download| download.cancel())
+            .is_some()
+    }
+
+    /// Immagine della parte visibile della pagina, in PNG largo al massimo 480 px.
+    pub fn snapshot(view: &WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        use webkit2gtk::{SnapshotOptions, SnapshotRegion};
+        view.webview().snapshot(
+            SnapshotRegion::Visible,
+            SnapshotOptions::NONE,
+            None::<&gtk::gio::Cancellable>,
+            move |result| done(result.ok().and_then(|surface| png(&surface))),
+        );
+    }
+
+    fn png(surface: &gtk::cairo::Surface) -> Option<Vec<u8>> {
+        use gtk::cairo::{Context, Format, ImageSurface};
+        let source = ImageSurface::try_from(surface.clone()).ok()?;
+        let (width, height) = (f64::from(source.width()), f64::from(source.height()));
+        if width < 1. || height < 1. {
+            return None;
+        }
+        let scale = (480. / width).min(1.);
+        let target = ImageSurface::create(
+            Format::Rgb24,
+            (width * scale).round().max(1.) as i32,
+            (height * scale).round().max(1.) as i32,
+        )
+        .ok()?;
+        let context = Context::new(&target).ok()?;
+        context.scale(scale, scale);
+        context.set_source_surface(&source, 0., 0.).ok()?;
+        context.paint().ok()?;
+        drop(context);
+        let mut out = Vec::new();
+        target.write_to_png(&mut out).ok()?;
+        Some(out)
     }
 
     /// Avanzamento vero dei download: byte ricevuti e totale annunciato dal
@@ -115,6 +174,16 @@ mod system {
         };
         let report = Rc::new(report);
         context.connect_download_started(move |_, download| {
+            // Finito o fallito: non si può più annullare.
+            let forget = |download: &webkit2gtk::Download| {
+                if let Some(uri) = download.destination()
+                    && let Ok((path, _)) = glib::filename_from_uri(&uri)
+                {
+                    DOWNLOADS.with(|map| map.borrow_mut().remove(&path));
+                }
+            };
+            download.connect_finished(forget);
+            download.connect_failed(move |download, _| forget(download));
             let report = report.clone();
             let last = Cell::new(None::<Instant>);
             download.connect_received_data(move |download, _| {
@@ -132,6 +201,11 @@ mod system {
                 let Ok((path, _)) = glib::filename_from_uri(&uri) else {
                     return;
                 };
+                DOWNLOADS.with(|map| {
+                    map.borrow_mut()
+                        .entry(path.clone())
+                        .or_insert_with(|| download.clone());
+                });
                 let total = download.response().map_or(0, |r| r.content_length());
                 report(path, download.received_data_length(), total);
             });
@@ -310,6 +384,44 @@ mod system {
         builder.build_as_child(window)
     }
 
+    /// Su macOS il download appartiene a wry: non c'è un oggetto da annullare.
+    pub fn cancel_download(_path: &std::path::Path) -> bool {
+        false
+    }
+
+    /// Immagine della parte visibile della pagina, in PNG largo 480 px.
+    pub fn snapshot(view: &WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+        use objc2_foundation::{NSDictionary, NSNumber};
+        use objc2_web_kit::WKSnapshotConfiguration;
+        let Some(main) = MainThreadMarker::new() else {
+            return done(None);
+        };
+        let done = std::cell::Cell::new(Some(done));
+        let block = RcBlock::new(move |image: *mut NSImage, _: *mut NSError| {
+            // SAFETY: immagine valida per la durata della richiamata.
+            let png = unsafe { image.as_ref() }.and_then(|image| unsafe {
+                let tiff = image.TIFFRepresentation()?;
+                let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+                rep.representationUsingType_properties(
+                    NSBitmapImageFileType::PNG,
+                    &NSDictionary::new(),
+                )
+                .map(|data| data.to_vec())
+            });
+            if let Some(done) = done.take() {
+                done(png);
+            }
+        });
+        // SAFETY: chiamate sul thread principale con oggetti WebKit validi.
+        unsafe {
+            let config = WKSnapshotConfiguration::new(main);
+            config.setSnapshotWidth(Some(&NSNumber::new_f64(480.)));
+            view.webview()
+                .takeSnapshotWithConfiguration_completionHandler(Some(&config), &block);
+        }
+    }
+
     pub fn filter_view(view: &WebView) {
         let controller = view.manager();
         FILTER.with(|filter| {
@@ -430,6 +542,12 @@ mod system {
     }
     pub fn filter_view(_view: &WebView) {}
     pub fn set_rules(_cache: &Path, _rules: Option<String>) {}
+    pub fn cancel_download(_path: &Path) -> bool {
+        false
+    }
+    pub fn snapshot(_view: &WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        done(None)
+    }
 }
 
 pub use system::*;
