@@ -182,7 +182,11 @@ pub(super) fn appimage() -> Option<std::path::PathBuf> {
 
 /// Sostituisce il file AppImage con quello nuovo, senza permessi di amministratore.
 #[cfg(target_os = "linux")]
-pub(super) fn install_appimage(asset: &Package, downloaded: &Path, target: &Path) -> Result<(), &'static str> {
+pub(super) fn install_appimage(
+    asset: &Package,
+    downloaded: &Path,
+    target: &Path,
+) -> Result<(), &'static str> {
     use std::os::unix::fs::PermissionsExt;
     const FOLDER: &str = "Non puoi aggiornare l’AppImage in questa cartella. Scarica la nuova versione dalla pagina delle release.";
     let dir = target.parent().ok_or(INSTALL)?;

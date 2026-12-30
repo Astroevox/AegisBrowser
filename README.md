@@ -1,49 +1,136 @@
 <div align="center">
 
+<img src="crates/aegis-lite/packaging/aegis.png" alt="AegisBrowser logo" width="96">
+
 # AegisBrowser
 
-A lean, private browser written in Rust for Windows, Linux and macOS.
+**A lean, private browser written in Rust, for Windows, Linux and macOS.**
 
-![Version](https://img.shields.io/github/v/release/astroplanet04/AegisBrowser)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6)
-![Rust](https://img.shields.io/badge/built%20with-Rust-DEA584)
-![License](https://img.shields.io/badge/license-Proprietary-lightgrey)
+[![Release](https://img.shields.io/github/v/release/astroplanet04/AegisBrowser?style=flat-square&color=7c8cff&label=release)](https://github.com/astroplanet04/AegisBrowser/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/astroplanet04/AegisBrowser/ci.yml?branch=main&style=flat-square&label=windows)](https://github.com/astroplanet04/AegisBrowser/actions/workflows/ci.yml)
+[![Linux and macOS](https://img.shields.io/github/actions/workflow/status/astroplanet04/AegisBrowser/unix.yml?branch=main&style=flat-square&label=linux%20%26%20macos)](https://github.com/astroplanet04/AegisBrowser/actions/workflows/unix.yml)
+[![Downloads](https://img.shields.io/github/downloads/astroplanet04/AegisBrowser/total?style=flat-square&color=2ea043)](https://github.com/astroplanet04/AegisBrowser/releases)
+![Rust](https://img.shields.io/badge/built%20with-Rust-dea584?style=flat-square)
 
-[Download](https://github.com/astroplanet04/AegisBrowser/releases/latest) · [Architecture](ARCHITECTURE.md) · [License](LICENSE)
+[![Windows](https://img.shields.io/badge/Windows-Download-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-Setup.exe)
+[![Debian / Ubuntu](https://img.shields.io/badge/Debian%20%2F%20Ubuntu-.deb-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-linux-amd64.deb)
+[![Linux](https://img.shields.io/badge/Linux-AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-linux-x86_64.AppImage)
+[![macOS](https://img.shields.io/badge/macOS-.dmg-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/astroplanet04/AegisBrowser/releases/latest/download/AegisBrowser-macos.dmg)
+
+[Install](#-install) · [Features](#-features) · [Updates](#-updates) · [Linux and macOS](#-linux-and-macos) · [Architecture](ARCHITECTURE.md) · [License](#-license)
+
+<br>
+
+<img src="docs/home.png" alt="AegisBrowser new tab page in the dark theme" width="860">
 
 </div>
 
 ---
 
-## Why Aegis
+## ✨ Why Aegis
 
-Aegis is a native shell written in Rust around the web engine of your system: Microsoft Edge WebView2 (Chromium) on Windows, WebKit on Linux and macOS. It does not ship an engine of its own. What Aegis adds is the browser around it: vertical tabs, split view, a side panel, content blocking, on-device translation, a reading mode for dyslexia, and an interface that stays out of the way.
+Aegis is a native shell written in Rust around the web engine already on your system: **Microsoft Edge WebView2** (Chromium) on Windows, **WebKit** on Linux and macOS. It does not ship an engine of its own, so the download is small and the engine gets security fixes from your OS.
 
-The user interface is currently in Italian.
+What Aegis adds is the browser around it: vertical tabs, split view, a side panel, real ad blocking, a built-in password manager, on-device translation, a reading mode for dyslexia, and a dark interface that stays out of the way.
 
-## Built to use little memory
+> [!NOTE]
+> The interface is currently in Italian.
 
-This section applies to the Windows version. Memory use on Linux and macOS has not been measured.
+<table>
+<tr>
+<td width="33%" valign="top">
 
-Measured with five real websites open, on one Windows 11 PC. The figures cover the whole app, including all WebView2 processes.
+### 🛡️ Private by default
+Ads and trackers blocked with Brave's adblock-rust engine, encrypted DNS, private windows, per-site permissions. Crash reports never leave your PC.
 
-| Version | Private memory | Committed memory |
+</td>
+<td width="33%" valign="top">
+
+### ⚡ Light on memory
+About **93 MB** and **5 processes** at startup on Windows. Idle tabs are paused after 10 seconds and unloaded after 5 minutes.
+
+</td>
+<td width="33%" valign="top">
+
+### 🔐 Signed updates
+One click to update. Every package is checked against an **Ed25519 signature** built into the browser before it is installed.
+
+</td>
+</tr>
+</table>
+
+## 📦 Install
+
+Pick the file for your system from the [latest release](https://github.com/astroplanet04/AegisBrowser/releases/latest), or use the buttons above.
+
+| System | File | Requirements |
 | --- | --- | --- |
-| 0.16.0 | about 190–290 MB | about 705–735 MB |
-| 0.17.0 | about 135–145 MB | about 460 MB |
+| **Windows 10 / 11** x64 | `AegisBrowser-Setup.exe` | Microsoft Edge WebView2 Runtime (already on Windows 11) |
+| **Debian / Ubuntu** x86-64 | `AegisBrowser-linux-amd64.deb` | Ubuntu 22.04, Debian 12 or newer |
+| **Any Linux** x86-64 | `AegisBrowser-linux-x86_64.AppImage` | WebKitGTK 4.1 and glibc 2.35 or newer |
+| **macOS 12+** Intel and Apple Silicon | `AegisBrowser-macos.dmg` | — |
 
-The Aegis Rust process alone uses about 7 MB. Results vary with the sites you open, your extensions and your hardware.
+<details>
+<summary><b>Windows</b></summary>
 
-- **Fewer processes.** Graphics and networking run inside the main WebView2 process, so Task Manager shows five Aegis entries instead of seven, plus one per open site.
-- **GPU acceleration disabled and one renderer per site** (Light mode, on by default). It can be turned off in Settings, and a restart is needed. With it on, video and 3D/WebGL content use more CPU.
-- **Background tabs are suspended after 10 seconds.**
-- **Suspended tabs are unloaded after 5 minutes** and reloaded when reopened. Pinned tabs, tabs playing audio or video, tabs with unsent text, split view, and tabs open while downloads are running are left alone.
-- **The side panel is freed when closed.**
-- **Block lists are compiled once into a file that is memory-mapped** and shared between windows, so the rules do not count as private memory.
+<br>
 
-## Features
+Run `AegisBrowser-Setup.exe`. The installer is not Authenticode-signed yet, so SmartScreen may ask you to confirm: choose **More info → Run anyway**.
 
-The full list is for Windows. See [Linux and macOS](#linux-and-macos) for what differs there.
+</details>
+
+<details>
+<summary><b>Debian and Ubuntu (.deb)</b></summary>
+
+<br>
+
+```bash
+sudo apt install ./AegisBrowser-linux-amd64.deb
+```
+
+The package pulls in WebKitGTK and adds AegisBrowser to your applications menu.
+
+</details>
+
+<details>
+<summary><b>Any Linux distribution (AppImage)</b></summary>
+
+<br>
+
+```bash
+chmod +x AegisBrowser-linux-x86_64.AppImage
+./AegisBrowser-linux-x86_64.AppImage
+```
+
+The AppImage uses the WebKitGTK already installed on your system. If it is missing:
+
+| Distribution | Command |
+| --- | --- |
+| Debian, Ubuntu, Mint | `sudo apt install libwebkit2gtk-4.1-0` |
+| Fedora | `sudo dnf install webkit2gtk4.1` |
+| Arch, Manjaro | `sudo pacman -S webkit2gtk-4.1` |
+| openSUSE | `sudo zypper install libwebkit2gtk-4_1-0` |
+
+If your system has no FUSE support, start it with `--appimage-extract-and-run`. Keep the file in a folder you can write to, such as `~/Applications`, so that updates can replace it.
+
+</details>
+
+<details>
+<summary><b>macOS</b></summary>
+
+<br>
+
+Open `AegisBrowser-macos.dmg` and drag AegisBrowser to Applications. The app is not notarized by Apple, so macOS blocks the first launch: right-click the app and choose **Open**. On macOS 15 and newer, try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+</details>
+
+## 🧩 Features
+
+The full list is for Windows. See [Linux and macOS](#-linux-and-macos) for what differs there.
+
+<table>
+<tr>
+<td width="50%" valign="top">
 
 **Tabs and layout**
 - Vertical tabs, tab groups and split view
@@ -51,115 +138,137 @@ The full list is for Windows. See [Linux and macOS](#linux-and-macos) for what d
 - Bookmarks bar with folders and hover preview
 
 **Privacy**
-- Ad and tracker blocking with a built-in list plus EasyList and EasyPrivacy (GPLv3 or CC BY-SA 3.0). The lists are downloaded on first run and updated weekly. On Windows, Brave's [adblock-rust](https://github.com/brave/adblock-rust) engine (MPL-2.0) applies path and resource-type rules, exceptions and cosmetic filters that hide leftover ad boxes. Scriptlets and procedural filters are not supported.
-- Per-site switch, private windows, and site permission management
-- Encrypted DNS (DNS-over-HTTPS) for web pages with Cloudflare, Quad9, Google or your own server
+- Ad and tracker blocking: EasyList and EasyPrivacy through Brave's [adblock-rust](https://github.com/brave/adblock-rust), with path rules, exceptions and cosmetic filters
+- Per-site switch, private windows and site permissions
+- Encrypted DNS with Cloudflare, Quad9, Google or your own server
 - Separate profiles, each with its own cookies, history, bookmarks and extensions
-- Crash reports stay on your PC and are never sent
+- Crash reports stay on your PC
+
+</td>
+<td width="50%" valign="top">
 
 **Tools**
-- An animated download button with live progress, recent files and a shortcut to the full download history
-- On-device English to Italian page translation, using Mozilla's model and the Bergamot engine
-- Dyslexia-friendly reading mode, and read aloud
-- Chrome Web Store extensions (Manifest V3, experimental compatibility)
-- Import bookmarks from Chrome, Edge, Brave, Vivaldi, Opera, Firefox or an HTML file
-- Import tab sessions
-- Built-in password manager: encrypted on this device, asks before saving, fills only when you choose, strong password generator, CSV import and export
-- End-to-end encrypted sync of bookmarks and new-tab shortcuts through your own PHP server (see `server/sync/README.md`)
+- Built-in password manager: encrypted on this device, asks before saving, fills only when you choose, password generator, CSV import and export
+- Animated download button with live progress and recent files
+- On-device English to Italian translation (Mozilla Bergamot)
+- Dyslexia-friendly reading mode and read aloud
+- Chrome Web Store extensions (Manifest V3, experimental)
+- Import bookmarks from Chrome, Edge, Brave, Vivaldi, Opera, Firefox or an HTML file, and import tab sessions
+- End-to-end encrypted sync through your own PHP server ([setup](server/sync/README.md))
 
 **Look**
-- OLED black theme, accent colour, custom wallpaper, clock
+- Light, dark and OLED black themes, accent colour, wallpaper, clock
 
-## Install
+</td>
+</tr>
+</table>
 
-Download the file for your system from the [latest release](https://github.com/astroplanet04/AegisBrowser/releases/latest).
+<div align="center">
+<img src="docs/menu.png" alt="Main menu" width="420">&nbsp;&nbsp;<img src="docs/settings.png" alt="Settings" width="420">
+</div>
 
-**Windows x64:** run `AegisBrowser-Setup.exe`. You need the Microsoft Edge WebView2 Runtime. The installer is not signed, so Windows SmartScreen may ask you to confirm.
+## 🪶 Memory and processes
 
-**Linux x86-64** (Ubuntu 22.04, Debian 12 or newer):
+Measured on Windows 11 with a fresh profile and the new tab page open. The figures cover the whole app, including every WebView2 process.
 
-```bash
-sudo apt install ./AegisBrowser-linux-amd64.deb
-```
+| Version | Processes | Private memory |
+| --- | --- | --- |
+| 0.20.0 | 7 | about 115 MB |
+| 0.20.1 and later | **5** | **about 93 MB** |
 
-**macOS 12 or newer** (Intel and Apple Silicon): open `AegisBrowser-macos.dmg` and drag AegisBrowser to Applications. The app is not notarized by Apple, so macOS blocks the first launch. Right-click the app and choose Open. On macOS 15 and newer, try to open it, then go to System Settings, Privacy & Security, and choose Open Anyway.
+Each website you open adds one process, like in Chrome or Edge, and each extension with a background worker (such as Bitwarden) adds one more.
 
-**Updates** — Save your work, close any other Aegis windows on Windows and click **Scarica** (Download). Aegis downloads and verifies the update, installs it and restarts. If you choose **Più tardi** (Later), select **Aggiorna AegisBrowser** in the main menu to reopen the notice.
+<details>
+<summary>How Aegis keeps memory low</summary>
 
-Automatic installation uses only the official GitHub release for your platform. Aegis checks its size and SHA-256 digest before running the installer. Custom update feeds provide a link for manual installation. Linux uses `pkexec` and `dpkg` and may request administrator approval. On macOS, the installed app must be in a writable folder.
+<br>
 
-## Linux and macOS
+- **Fewer processes.** Graphics and networking run inside the main WebView2 process.
+- **Light mode** (on by default): GPU acceleration off and one renderer per site. It can be turned off in Settings; a restart is needed. With it on, video and WebGL use more CPU.
+- **Idle tabs** are paused after 10 seconds and unloaded after 5 minutes, then reloaded when you open them. Pinned tabs, tabs playing audio or video, tabs with unsent text, split view and tabs with running downloads are left alone.
+- **The side panel** is freed when closed.
+- **Block lists** are compiled once into a memory-mapped file shared between windows.
+
+With five real websites open, 0.17.0 used about 135–145 MB of private memory, down from 190–290 MB in 0.16.0.
+
+</details>
+
+## 🔄 Updates
+
+When a new version is out, Aegis shows a banner. Save your work and click **Scarica** (Download): Aegis downloads the package, verifies it, installs it and restarts. If you choose **Più tardi** (Later), select **Aggiorna AegisBrowser** in the main menu to bring the notice back.
+
+- Only the official GitHub release for your platform is installed automatically.
+- Every package is checked against its size, its SHA-256 digest and an **Ed25519 signature** made with a key that is not stored on GitHub. A release without a valid signature is refused.
+- **Windows:** close other Aegis windows first.
+- **Debian / Ubuntu:** installs through `pkexec` and `dpkg`, and may ask for your password.
+- **AppImage:** replaces the file in place, without administrator rights. The folder must be writable.
+- **macOS:** the app must be in a writable folder, such as Applications.
+
+## 🐧 Linux and macOS
 
 These versions are smaller than the Windows one. They are tested automatically on GitHub's virtual machines, not yet on real hardware.
 
-They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and one-click updates. Ads and trackers are blocked by WebKit using the same lists, limited to domain rules and simple cosmetic filters.
+They have tabs, vertical tabs, split view, side panel, bookmarks and import, history, downloads, private windows, reading mode, encrypted sync, themes and one-click updates. Ads and trackers are blocked by WebKit with the same lists, limited to domain rules and simple cosmetic filters.
 
-Not available:
-
-- Chrome Web Store extensions
-- On-device translation
-- Blocked-request counter
-- Site permission management and tab session import
-- Read aloud on Linux
-- Encrypted DNS setting, separate profiles and crash reports
-
-Other differences:
-
-- Right after startup, blocking is not active until the lists are compiled. This can take a while on the first run.
-- Saved secrets are encrypted with a key file in your user folder, which protects less than Windows DPAPI.
-- Each launch starts a new window process.
-
-## Keyboard shortcuts
-
-On macOS use `Cmd` in place of `Ctrl`.
-
-| Shortcut | Action |
+| Not available yet | Other differences |
 | --- | --- |
-| `Ctrl+T` | New tab |
-| `Ctrl+W` | Close tab |
-| `Ctrl+L` | Focus address bar |
-| `Ctrl+D` | Bookmark page |
-| `Ctrl+H` | History |
-| `Ctrl+J` | Downloads |
-| `Ctrl+N` | New window |
-| `Ctrl+Shift+N` | New private window |
-| `Ctrl+Shift+T` | Reopen closed tab |
-| `Ctrl+Shift+A` | Search tabs |
-| `Ctrl+Tab` | Next tab |
+| Chrome Web Store extensions | Blocking starts once the lists are compiled, which can take a while on the first run |
+| On-device translation | Saved secrets use a key file in your user folder, weaker than Windows DPAPI |
+| Blocked-request counter | Each launch starts a new window process |
+| Site permissions and tab session import | |
+| Read aloud (Linux) | |
+| Encrypted DNS, profiles, crash reports | |
 
-## Build from source
+## ⌨️ Keyboard shortcuts
 
-The source is visible for reference only; see the [License](#license).
+On macOS use `Cmd` instead of `Ctrl`.
 
-You need Rust with the `x86_64-pc-windows-gnu` toolchain, `windres` and Inno Setup 6.
+| Shortcut | Action | Shortcut | Action |
+| --- | --- | --- | --- |
+| `Ctrl+T` | New tab | `Ctrl+N` | New window |
+| `Ctrl+W` | Close tab | `Ctrl+Shift+N` | New private window |
+| `Ctrl+L` | Address bar | `Ctrl+Shift+T` | Reopen closed tab |
+| `Ctrl+D` | Bookmark page | `Ctrl+Shift+A` | Search tabs |
+| `Ctrl+H` | History | `Ctrl+Tab` | Next tab |
+| `Ctrl+J` | Downloads | | |
+
+## 🛠️ Build from source
+
+The source is visible for reference only; see the [license](#-license).
+
+**Windows** needs Rust with the `x86_64-pc-windows-gnu` toolchain, `windres` and Inno Setup 6:
 
 ```powershell
 .\installer\build-setup.ps1
 ```
 
-Linux and macOS packages are built by `.github/workflows/unix.yml`, using the scripts in `crates/aegis-lite/packaging`.
+**Linux and macOS** packages (`.deb`, AppImage and `.dmg`) are built by [`unix.yml`](.github/workflows/unix.yml) with the scripts in [`crates/aegis-lite/packaging`](crates/aegis-lite/packaging).
 
-The version is set in `crates/aegis-desktop/Cargo.toml` and `crates/aegis-lite/Cargo.toml`, which must match. To publish a release, create a tag `vX.Y.Z` and attach the three packages.
+<details>
+<summary>Releasing and checks</summary>
 
-Checks:
+<br>
+
+The version lives in `crates/aegis-desktop/Cargo.toml` and `crates/aegis-lite/Cargo.toml`, which must match. To publish, sign the four packages with `installer\sign-release.ps1`, create a tag `vX.Y.Z` and attach the packages with their `.sig` files.
 
 ```powershell
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
+node installer/full.cjs
 .\installer\check-shell.ps1 -Release
 ```
 
-## Project layout
+</details>
 
 | Path | Contents |
 | --- | --- |
 | `crates/aegis-desktop` | The Windows browser and the shared interface |
 | `crates/aegis-lite` | The Linux and macOS browser |
 | `crates/aegis-extension-host` | WebView2 bindings |
-| `installer` | Build and check scripts |
+| `installer` | Build, signing and test scripts |
 | `server/sync` | PHP sync server |
 | `vendor/wry` | Wry with a local patch |
 
-## License
+## 📄 License
 
 Proprietary software. All rights reserved. You may download the official releases and use them for free. Copying, redistribution and reuse of the code or installer are not permitted without written permission. Third-party components keep their own licenses. See [LICENSE](LICENSE).
