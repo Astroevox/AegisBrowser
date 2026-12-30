@@ -13,6 +13,7 @@ let html = read('shell.html').replace(
     read('passwords.css') +
     read('features.css'),
 )
+html = html.replace('__AEGIS_VERSION__', '0.0.0')
 html = html.replace('__READER_STYLE__', () =>
   read('reader_style.js').replace(
     '__READFONT__',

@@ -15,6 +15,8 @@ pub fn shell(mode: &str) -> String {
                 include_str!("features.css")
             ),
         )
+        // La versione mostrata nelle impostazioni segue quella del pacchetto.
+        .replace("__AEGIS_VERSION__", env!("CARGO_PKG_VERSION"))
         .replace("__ICONS__", include_str!("icons.js"))
         .replace("__PANEL__", include_str!("panel.js"))
         .replace("__SCENE__", include_str!("scene.js"))
