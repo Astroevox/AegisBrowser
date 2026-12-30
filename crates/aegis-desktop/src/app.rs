@@ -127,13 +127,27 @@ impl App {
         };
         let mut manager = addons::Manager::new(dir.clone(), events.create_proxy(), qa.extensions());
         qa.configure(&mut manager);
+        // Solo la build di prova: una lista di filtri preparata dal test al posto
+        // di EasyList, che in prova non si scarica.
+        #[cfg(feature = "qa")]
+        let qa_lists = std::env::var_os("AEGIS_QA_LISTS")
+            .filter(|_| qa.active)
+            .is_some_and(|list| {
+                let folder = crate::lists::folder(&dir);
+                // EasyPrivacy vuota: nessun download durante la prova.
+                std::fs::create_dir_all(&folder).is_ok()
+                    && std::fs::copy(list, folder.join("easylist.txt")).is_ok()
+                    && std::fs::write(folder.join("easyprivacy.txt"), "").is_ok()
+            });
+        #[cfg(not(feature = "qa"))]
+        let qa_lists = false;
         let blocker = Blocker::load(&dir);
         let transfer =
             shell_profile::Transfer::start(&dir, shared, &win, events.create_proxy(), qa.active)?;
         let starting = Arc::new(AtomicBool::new(transfer.is_some()));
         let mut ui_ctx = shell_profile::context(&dir, shared);
         let profile = dir.clone();
-        if !qa.active {
+        if !qa.active || qa_lists {
             let (lists, folder) = (blocker.clone(), profile.clone());
             std::thread::spawn(move || lists.update_lists(&folder));
         }
