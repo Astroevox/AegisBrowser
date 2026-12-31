@@ -215,13 +215,14 @@ When a new version is out, Aegis shows a banner. Save your work and click **Scar
 
 ## 🐧 Linux and macOS
 
-These versions use WebKit instead of WebView2. They are tested automatically on GitHub's virtual machines at every change (blocking, translation, tools, styles, tab previews, downloads, resizing), not yet on real hardware.
+These versions use WebKit instead of WebView2. Every ✅ below was checked in the code, and most are also tested automatically on GitHub's virtual machines at every change: blocking, translation, tools, styles, tab previews, downloads (progress, cancel, completion), read aloud on macOS, light mode, bookmarks, menus, window resizing and updates. Passwords, sync and bookmark import are covered by unit tests on both systems. Nothing has been tested on real hardware yet.
 
 | Feature | Windows | Linux | macOS |
 | --- | :---: | :---: | :---: |
 | Tabs, vertical tabs, groups, split view | ✅ | ✅ | ✅ |
 | Side panel, resizable, with custom sites | ✅ | ✅ | ✅ |
-| Address bar suggestions, link drop on tab bar and screen edge | ✅ | ✅ | ✅ |
+| Address bar suggestions, link drop on the tab bar | ✅ | ✅ | ✅ |
+| Link drop on the screen edge opens a new window | ✅ | ✅ ⁸ | ✅ |
 | Tab preview on hover | ✅ | ✅ | ✅ |
 | Bookmarks, history, bookmark import | ✅ | ✅ | ✅ |
 | Password manager | ✅ | ✅ | ✅ |
@@ -248,6 +249,7 @@ These versions use WebKit instead of WebView2. They are tested automatically on 
 5. WebKit cannot load Chrome extensions.
 6. WebKit content filters do not report what they block.
 7. WebKit has no API to change the DNS resolver; use the one of your system.
+8. X11 only. Wayland does not tell apps where the pointer is, so on Wayland sessions the drop does nothing; dropping on the tab bar still works.
 
 Other differences: saved secrets use a key file in your user folder, weaker than Windows DPAPI, and each launch starts a new window process.
 

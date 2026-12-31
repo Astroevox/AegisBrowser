@@ -1,7 +1,7 @@
 [package]
 name="aegis-desktop"
 edition="2024"
-version="0.24.2"
+version="0.24.3"
 [features]
 # Diagnostica WebView2 usata dagli script in installer/. Mai nella versione distribuita.
 qa = []
