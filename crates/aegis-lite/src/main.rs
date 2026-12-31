@@ -159,6 +159,18 @@ fn can_reveal(folder: &Path, path: &Path) -> bool {
     path.is_absolute() && path.parent() == Some(folder) && path.is_file()
 }
 
+/// Nome ed estensione per numerare i doppioni: "x.tar.gz" diventa "x (1).tar.gz".
+fn split_extension(name: &str) -> (&str, &str) {
+    let Some(dot) = name.rfind('.').filter(|&i| i > 0) else {
+        return (name, "");
+    };
+    let dot = name[..dot]
+        .strip_suffix(".tar")
+        .filter(|stem| !stem.is_empty())
+        .map_or(dot, str::len);
+    name.split_at(dot)
+}
+
 #[derive(Default)]
 struct DownloadQueue {
     next: u64,
@@ -169,10 +181,7 @@ struct DownloadQueue {
 
 impl DownloadQueue {
     fn start(&mut self, folder: &Path, name: &str) -> Option<(u64, PathBuf)> {
-        let (stem, extension) = match name.rsplit_once('.') {
-            Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-            _ => (name, String::new()),
-        };
+        let (stem, extension) = split_extension(name);
         // Il primo trasferimento può non aver creato ancora il file.
         let path = std::iter::once(folder.join(name))
             .chain((1..1000).map(|n| folder.join(format!("{stem} ({n}){extension}"))))
@@ -1253,6 +1262,19 @@ fn repeated_downloads_keep_distinct_files_and_ids() {
     assert_eq!(queue.finish(Some(&second)), Some((b, second)));
     assert_eq!(queue.finish(Some(&first)), Some((a, first.clone())));
     assert!(queue.finish(Some(&first)).is_none());
+}
+
+#[test]
+fn duplicate_names_keep_the_real_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("rust-1.80.0.tar.gz"), b"").unwrap();
+    std::fs::write(dir.path().join("foto.v2.png"), b"").unwrap();
+    let mut queue = DownloadQueue::default();
+    let (_, a) = queue.start(dir.path(), "rust-1.80.0.tar.gz").unwrap();
+    let (_, b) = queue.start(dir.path(), "foto.v2.png").unwrap();
+    assert_eq!(a.file_name().unwrap(), "rust-1.80.0 (1).tar.gz");
+    assert_eq!(b.file_name().unwrap(), "foto.v2 (1).png");
+    assert_eq!(split_extension(".bashrc"), (".bashrc", ""));
 }
 
 #[test]

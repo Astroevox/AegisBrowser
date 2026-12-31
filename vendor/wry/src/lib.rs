@@ -2509,3 +2509,18 @@ mod tests {
     }
   }
 }
+
+/// Nome ed estensione per numerare i doppioni: "a.b.zip" -> ("a.b", ".zip"),
+/// "x.tar.gz" -> ("x", ".tar.gz"). Un nome che inizia col punto non ha estensione.
+#[allow(dead_code)]
+pub(crate) fn split_extension(name: &str) -> (&str, &str) {
+  let Some(dot) = name.rfind('.').filter(|&i| i > 0) else {
+    return (name, "");
+  };
+  let dot = name[..dot]
+    .strip_suffix(".tar")
+    .filter(|stem| !stem.is_empty())
+    .map_or(dot, |stem| stem.len());
+  name.split_at(dot)
+}
+

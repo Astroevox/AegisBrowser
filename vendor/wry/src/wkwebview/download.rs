@@ -68,10 +68,7 @@ pub(crate) fn download_policy(
 
     download_destination.push(&suggested_filename);
 
-    let (suggested_filename, ext) = suggested_filename
-      .split_once('.')
-      .map(|(base, ext)| (base, format!(".{ext}")))
-      .unwrap_or((&suggested_filename, "".to_string()));
+    let (suggested_filename, ext) = crate::split_extension(&suggested_filename);
 
     // WebView2 does not overwrite files but appends numbers
     let mut counter = 1;

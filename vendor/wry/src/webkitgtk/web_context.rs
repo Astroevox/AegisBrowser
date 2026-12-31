@@ -325,10 +325,7 @@ impl WebContextExt for super::WebContext {
             let mut download_destination =
               dirs::download_dir().unwrap_or_else(|| current_dir().unwrap_or_default());
 
-            let (mut suggested_filename, ext) = suggested_filename
-              .split_once('.')
-              .map(|(base, ext)| (base, format!(".{ext}")))
-              .unwrap_or((suggested_filename, "".to_string()));
+            let (mut suggested_filename, ext) = crate::split_extension(suggested_filename);
 
             // For `data:` downloads, webkitgtk will suggest to use the raw data as the filename if the dev provided no name,
             // for example `"data:attachment/text,sometext"` will result in `text,sometext` but longer data URLs will
