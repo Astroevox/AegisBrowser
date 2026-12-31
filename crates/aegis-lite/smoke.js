@@ -232,7 +232,7 @@
         () => seen.find((x) => x.name.startsWith('rust-1.80') && x.state === 'running' && x.received > 0),
         60,
       )
-      say({ progress: moving ? moving.received : 'nessuno' })
+      say({ progress: moving ? moving.received : seen.slice(-4) })
       check('avanzamento download', !!moving)
       downloadEvent = event
 
