@@ -97,11 +97,14 @@ mod system {
     use webkit2gtk_sys as ffi;
     use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
 
+    /// Decide se la pagina all'indirizzo dato può eseguire JavaScript.
+    type Policy = Box<dyn Fn(&str) -> bool>;
+
     thread_local! {
         static FIXED: RefCell<Option<gtk::Fixed>> = const { RefCell::new(None) };
         static VIEWS: RefCell<Vec<webkit2gtk::UserContentManager>> = const { RefCell::new(Vec::new()) };
         static FILTER: RefCell<*mut ffi::WebKitUserContentFilter> = const { RefCell::new(ptr::null_mut()) };
-        static SCRIPTS: RefCell<Option<Box<dyn Fn(&str) -> bool>>> = const { RefCell::new(None) };
+        static SCRIPTS: RefCell<Option<Policy>> = const { RefCell::new(None) };
         /// Download in corso per percorso finale: servono per annullarli.
         static DOWNLOADS: RefCell<std::collections::HashMap<PathBuf, webkit2gtk::Download>> = RefCell::default();
     }
