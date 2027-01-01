@@ -141,7 +141,8 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 - Address bar suggestions from bookmarks, history and open tabs, with site icons
 - Drop a link on the tab bar to open it in a new tab, or on the screen edge to open it in a new window
 - Tab preview on hover
-- Bookmarks bar with folders and hover preview
+- Bookmarks bar, shown by default under the address bar: each site with its icon and a short name, folders and hover preview
+- Collapsed vertical tabs show only the site icons; right-click a tab for pin, close, duplicate, group, split view and more
 
 **Privacy**
 - Ad and tracker blocking: EasyList and EasyPrivacy through Brave's [adblock-rust](https://github.com/brave/adblock-rust), with path rules, exceptions and cosmetic filters

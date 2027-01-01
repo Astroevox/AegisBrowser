@@ -106,7 +106,7 @@ function panel(type, point) {
         ),
       ),
     )
-    const top = point?.y ?? (type === 'search' ? 40 : 83)
+    let top = point?.y ?? (type === 'search' ? 40 : 83)
     const height =
       type === 'addons'
         ? 441
@@ -126,6 +126,8 @@ function panel(type, point) {
                         : 31),
                 14,
               )
+    // Il menu della scheda resta tutto dentro la finestra.
+    if (type === 'tab') top = Math.max(38, Math.min(top, innerHeight - height - 6))
     const data = {
       token,
       items,
@@ -206,7 +208,9 @@ function mainMenu() {
 }
 function tabMenu(e, p) {
   e.preventDefault()
-  const m = panel('tab', { x: e.clientX, y: 38 })
+  // Con le schede a sinistra il menu si apre accanto al puntatore.
+  const vertical = document.body.classList.contains('vertical')
+  const m = panel('tab', { x: e.clientX, y: vertical ? e.clientY : 38 })
   const url = tabUrl(p)
   m.item('plus', 'Nuova scheda a destra', () => add('', p.id))
   m.item(

@@ -48,7 +48,8 @@ const studio = (() => {
   const look = {
     vertical: false,
     narrow: false,
-    bar: false,
+    // La barra dei preferiti si vede subito sotto la barra degli indirizzi.
+    bar: true,
     oled: false,
     accent: '',
     siteColor: true,
@@ -125,6 +126,26 @@ const studio = (() => {
   function folders() {
     return [...new Set(saved.map((x) => x.folder).filter(Boolean))].sort()
   }
+  // Nome breve: la parte del titolo che nomina il sito, altrimenti il dominio.
+  function shortName(item) {
+    let host = ''
+    try {
+      host = new URL(item.url).hostname.replace(/^www\./, '')
+    } catch {}
+    const labels = host.split('.')
+    const generic = ['co', 'com', 'org', 'net', 'gov', 'edu', 'ac']
+    let brand = labels.length > 1 ? labels.at(-2) : labels[0] || ''
+    if (labels.length > 2 && generic.includes(brand)) brand = labels.at(-3)
+    const parts = String(item.title || '')
+      .split(/\s+[|\-–—·:]\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const key = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+    const named = brand && parts.find((p) => key(p).includes(key(brand)))
+    let name = named || (parts.length > 1 ? parts.at(-1) : parts[0]) || brand
+    if (name.length > 16 && brand) name = brand[0].toUpperCase() + brand.slice(1)
+    return name.length > 16 ? name.slice(0, 15) + '…' : name
+  }
   function drawBar() {
     const bar = $('#bookmarkBar')
     bar.hidden = !look.bar
@@ -139,7 +160,7 @@ const studio = (() => {
       const b = btn(item.title, 'globe', () => go(item.url))
       b.querySelector('svg').replaceWith(siteIcon(item.url))
       b.title = item.title + '\n' + item.url
-      b.append(elem('span', '', item.title))
+      b.append(elem('span', '', shortName(item)))
       b.onauxclick = (e) => e.button === 1 && add(item.url)
       bar.append(b)
     }
@@ -808,6 +829,7 @@ const studio = (() => {
     inSplit: (key) => !!split?.includes(key),
     showOverlay,
     relayout: sendLayout,
+    shortName,
     drawBar,
   }
 })()

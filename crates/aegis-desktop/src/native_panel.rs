@@ -115,7 +115,8 @@ pub fn open(
         .min((size.height - top - 8.).max(1.));
     let top = if page {
         requested.min(size.height - height - 6.).max(88.)
-    } else if preview {
+    } else if preview || model["type"] == "tab" {
+        // Anteprima e menu della scheda seguono il puntatore, anche nella colonna a sinistra.
         requested.min(size.height - height - 6.).max(38.)
     } else {
         top
