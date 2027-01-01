@@ -200,6 +200,7 @@ fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         0x09 => "tab",
         0x54 => "t",
         0x41 if shift => "a",
+        0x53 if shift => "s",
         0x4e => "n",
         _ if shift => return None,
         0x57 => "w",
@@ -319,6 +320,8 @@ mod tests {
         assert_eq!(shortcut(0x09, true, true, false), Some("tab"));
         assert_eq!(shortcut(0x39, true, false, false), Some("9"));
         assert_eq!(shortcut(0x4b, true, false, false), Some("k"));
+        assert_eq!(shortcut(0x53, true, true, false), Some("s"));
+        assert_eq!(shortcut(0x53, true, false, false), None);
         assert_eq!(shortcut(0x54, false, false, false), None);
         assert_eq!(shortcut(0x54, true, false, true), None);
         assert_eq!(shortcut(0x57, true, true, false), None);

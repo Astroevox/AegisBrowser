@@ -353,6 +353,7 @@ function webMenu(x, y) {
   )
   m.line()
   m.item('print', 'Stampa…', () => send('print'), false, 'Ctrl+P')
+  m.item('photo', 'Screenshot della pagina', screenshot, !!p.loading, 'Ctrl+Shift+S')
   m.show()
 }
 function showLanguage(p) {

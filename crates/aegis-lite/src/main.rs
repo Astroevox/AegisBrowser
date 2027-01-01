@@ -28,6 +28,8 @@ mod runtime;
 #[path = "../../aegis-desktop/src/shell_page.rs"]
 mod shell_page;
 mod shell_profile;
+#[path = "../../aegis-desktop/src/shot.rs"]
+mod shot;
 #[path = "../../aegis-desktop/src/sync.rs"]
 mod sync;
 #[path = "../../aegis-desktop/src/translation.rs"]
@@ -305,6 +307,7 @@ impl App {
                             | "k"
                             | "r"
                             | "a"
+                            | "s"
                             | "tab"
                             | "1"
                             | "2"
@@ -885,6 +888,25 @@ impl App {
                                 json!(data)
                             )));
                         }
+                    });
+                }
+            }
+            "screenshot" => {
+                if let Some(view) = view {
+                    let name = shot::name(&view.url().unwrap_or_default(), &value);
+                    let reply = self.proxy.clone();
+                    platform::capture_page(view, shot::MAX_HEIGHT, move |png| {
+                        // Scrittura fuori dal thread dell'interfaccia.
+                        std::thread::spawn(move || {
+                            let saved = png.and_then(|png| {
+                                Some((shot::save(&download_folder(), &name, &png).ok()?, png))
+                            });
+                            let script = saved.map_or_else(
+                                || "screenshotFailed()".to_owned(),
+                                |(path, png)| shot::event(&path, &png),
+                            );
+                            let _ = reply.send_event(Msg::Script(script));
+                        });
                     });
                 }
             }

@@ -70,6 +70,7 @@ pub enum Op {
     SessionPreview,
     Shield,
     SiteClosed,
+    Screenshot,
     SiteMute,
     SitePrefs,
     SiteProbe,
@@ -159,6 +160,7 @@ impl App {
             Op::SyncNow => self.sync_now(&value),
             Op::SyncSetup => self.sync_setup(&value),
             Op::Thumb => self.thumbnail(id),
+            Op::Screenshot => self.screenshot(id, &value),
             Op::CrashFolder => self.crash_folder(),
             #[cfg(feature = "qa")]
             Op::CrashTest => panic!("Arresto di prova: {value}"),

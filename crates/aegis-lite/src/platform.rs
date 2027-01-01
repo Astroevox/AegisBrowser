@@ -263,6 +263,45 @@ mod system {
         Some(out)
     }
 
+    /// Screenshot dell'intera pagina a piena risoluzione, tagliato a `max_height`.
+    pub fn capture_page(
+        view: &WebView,
+        max_height: u32,
+        done: impl FnOnce(Option<Vec<u8>>) + 'static,
+    ) {
+        use webkit2gtk::{SnapshotOptions, SnapshotRegion};
+        view.webview().snapshot(
+            SnapshotRegion::FullDocument,
+            SnapshotOptions::NONE,
+            None::<&gtk::gio::Cancellable>,
+            move |result| {
+                done(
+                    result
+                        .ok()
+                        .and_then(|surface| full_png(&surface, max_height)),
+                )
+            },
+        );
+    }
+
+    fn full_png(surface: &gtk::cairo::Surface, max_height: u32) -> Option<Vec<u8>> {
+        use gtk::cairo::{Context, Format, ImageSurface};
+        let source = ImageSurface::try_from(surface.clone()).ok()?;
+        let (width, height) = (source.width(), source.height());
+        if width < 1 || height < 1 {
+            return None;
+        }
+        let height = height.min(i32::try_from(max_height).unwrap_or(i32::MAX));
+        let target = ImageSurface::create(Format::Rgb24, width, height).ok()?;
+        let context = Context::new(&target).ok()?;
+        context.set_source_surface(&source, 0., 0.).ok()?;
+        context.paint().ok()?;
+        drop(context);
+        let mut out = Vec::new();
+        target.write_to_png(&mut out).ok()?;
+        Some(out)
+    }
+
     /// Avanzamento vero dei download: byte ricevuti e totale annunciato dal
     /// server. I gestori valgono per tutto il contesto: si chiama una volta.
     pub fn watch_downloads(view: &WebView, report: impl Fn(PathBuf, u64, u64) + 'static) {
@@ -555,6 +594,45 @@ mod system {
         }
     }
 
+    /// Screenshot dell'intera pagina: WebKit crea un PDF di tutto il contenuto,
+    /// che diventa un PNG alla risoluzione della pagina.
+    pub fn capture_page(
+        view: &WebView,
+        _max_height: u32,
+        done: impl FnOnce(Option<Vec<u8>>) + 'static,
+    ) {
+        use objc2::AnyThread;
+        use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+        use objc2_foundation::{NSData, NSDictionary};
+        use objc2_web_kit::WKPDFConfiguration;
+        let Some(main) = MainThreadMarker::new() else {
+            return done(None);
+        };
+        let done = std::cell::Cell::new(Some(done));
+        let block = RcBlock::new(move |pdf: *mut NSData, _: *mut NSError| {
+            // SAFETY: dati validi per la durata della richiamata.
+            let png = unsafe { pdf.as_ref() }.and_then(|pdf| unsafe {
+                let image = NSImage::initWithData(NSImage::alloc(), pdf)?;
+                let tiff = image.TIFFRepresentation()?;
+                let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+                rep.representationUsingType_properties(
+                    NSBitmapImageFileType::PNG,
+                    &NSDictionary::new(),
+                )
+                .map(|data| data.to_vec())
+            });
+            if let Some(done) = done.take() {
+                done(png);
+            }
+        });
+        // SAFETY: chiamate sul thread principale con oggetti WebKit validi.
+        unsafe {
+            let config = WKPDFConfiguration::new(main);
+            view.webview()
+                .createPDFWithConfiguration_completionHandler(Some(&config), &block);
+        }
+    }
+
     pub fn filter_view(view: &WebView) {
         let controller = view.manager();
         FILTER.with(|filter| {
@@ -681,6 +759,9 @@ mod system {
     pub fn clear_sites(_view: &WebView, _covers: impl Fn(&str) -> bool + 'static) {}
 
     pub fn snapshot(_view: &WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        done(None)
+    }
+    pub fn capture_page(_view: &WebView, _max: u32, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
         done(None)
     }
 }

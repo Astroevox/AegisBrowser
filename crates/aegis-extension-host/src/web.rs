@@ -202,6 +202,88 @@ pub fn clear_site_data(
     }
 }
 
+/// Screenshot dell'intera pagina in PNG, fino a `max_height` pixel CSS di altezza.
+/// `done` riceve il PNG in base64, o `None` se la pagina non si lascia catturare.
+pub fn capture_page(
+    view: &WebView,
+    max_height: u32,
+    done: impl FnOnce(Option<String>) + 'static,
+) -> Result<()> {
+    let webview = view.webview();
+    let shoot = webview.clone();
+    // Prima la misura del documento, poi la cattura oltre la parte visibile.
+    let measured = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+        move |result, json: String| {
+            let size = result
+                .ok()
+                .and_then(|_| serde_json::from_str::<serde_json::Value>(&json).ok())
+                .and_then(|v| {
+                    let size = &v["cssContentSize"];
+                    Some((size["width"].as_f64()?, size["height"].as_f64()?))
+                })
+                .filter(|(w, h)| *w >= 1. && *h >= 1.);
+            let Some((width, height)) = size else {
+                done(None);
+                return Ok(());
+            };
+            let params = serde_json::json!({
+                "format": "png",
+                "captureBeyondViewport": true,
+                "fromSurface": true,
+                "clip": {
+                    "x": 0, "y": 0, "scale": 1,
+                    "width": width.min(8192.).ceil(),
+                    "height": height.min(f64::from(max_height)).ceil(),
+                },
+            })
+            .to_string();
+            let done = Rc::new(Cell::new(Some(done)));
+            let fail = done.clone();
+            let shot = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+                move |result, json: String| {
+                    let data = result
+                        .ok()
+                        .and_then(|_| serde_json::from_str::<serde_json::Value>(&json).ok())
+                        .and_then(|v| v["data"].as_str().map(str::to_owned));
+                    if let Some(done) = done.take() {
+                        done(data);
+                    }
+                    Ok(())
+                },
+            ));
+            // SAFETY: chiamata sul thread del controllo, che possiede il gestore.
+            let sent = unsafe {
+                shoot.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Page.captureScreenshot"),
+                    &HSTRING::from(params),
+                    &shot,
+                )
+            };
+            if sent.is_err()
+                && let Some(done) = fail.take()
+            {
+                done(None);
+            }
+            Ok(())
+        },
+    ));
+    // SAFETY: chiamata sul thread del controllo, che possiede il gestore.
+    unsafe {
+        webview.CallDevToolsProtocolMethod(
+            &HSTRING::from("Page.getLayoutMetrics"),
+            &HSTRING::from("{}"),
+            &measured,
+        )
+    }
+}
+
+/// Cartella dei download del profilo WebView2.
+pub fn download_folder(view: &WebView) -> Result<PathBuf> {
+    let profile = profile(view)?;
+    // SAFETY: lettura di una stringa del profilo sul suo thread.
+    text(|p| unsafe { profile.DefaultDownloadFolderPath(p) }).map(PathBuf::from)
+}
+
 /// Ricarica senza cache: le risorse già in memoria passano di nuovo dal filtro.
 pub fn hard_reload(view: &WebView) -> Result<()> {
     let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));

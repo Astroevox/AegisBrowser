@@ -1,6 +1,6 @@
 //! Comandi delle funzioni di interfaccia: margini, pannello laterale, anteprime,
 //! lettura vocale, importazione, compilazione, statistiche e sincronizzazione.
-use crate::{Msg, allowed, app::App, bookmarks, external, page, runtime, sync};
+use crate::{Msg, allowed, app::App, bookmarks, external, page, runtime, shot, sync};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
@@ -101,6 +101,35 @@ impl App {
                     )));
                 }
             });
+        }
+    }
+
+    /// Screenshot dell'intera pagina, salvato nella cartella dei download.
+    pub fn screenshot(&self, id: u64, stamp: &str) {
+        let Some(view) = self.views.get(&id) else {
+            return;
+        };
+        let url = view.url().unwrap_or_default();
+        let Ok(folder) = runtime::download_folder(view) else {
+            return self.script("screenshotFailed()");
+        };
+        let name = shot::name(&url, stamp);
+        let reply = self.proxy.clone();
+        let started = runtime::capture_page(view, shot::MAX_HEIGHT, move |data| {
+            // Decodifica e scrittura fuori dal thread dell'interfaccia.
+            std::thread::spawn(move || {
+                let saved = data
+                    .and_then(|data| STANDARD.decode(data).ok())
+                    .and_then(|png| Some((shot::save(&folder, &name, &png).ok()?, png)));
+                let script = match saved {
+                    Some((path, png)) => shot::event(&path, &png),
+                    None => "screenshotFailed()".into(),
+                };
+                let _ = reply.send_event(Msg::Studio(script));
+            });
+        });
+        if started.is_err() {
+            self.script("screenshotFailed()");
         }
     }
 

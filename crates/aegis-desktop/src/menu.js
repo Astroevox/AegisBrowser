@@ -201,7 +201,11 @@ function mainMenu() {
   m.item('star', 'Preferiti', () => library('saved'), false, 'Ctrl+B')
   m.zoom(p)
   if (p.url && shield.on) m.item('hide', shieldLabel(), toggleSiteShield)
-  m.item('print', 'Stampa…', () => send('print'), !p.url)
+  // Stampa e screenshot solo con una pagina aperta: sulla scheda vuota il menu resta corto.
+  if (p.url) {
+    m.item('print', 'Stampa…', () => send('print'))
+    m.item('photo', 'Screenshot della pagina', screenshot, !!p.loading, 'Ctrl+Shift+S')
+  }
   m.line()
   m.item('download', 'Download', () => library('downloads'), false, 'Ctrl+J')
   m.item('extensions', 'Estensioni', () => library('extensions'))

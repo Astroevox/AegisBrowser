@@ -347,7 +347,7 @@ function commandPalette() {
     ['windows', 'Spazi di lavoro', () => spaces.menu()],
     ['print', 'Stampa', () => send('print')],
   ]
-  if (typeof screenshot === 'function') commands.push(['photo', 'Screenshot della pagina intera', () => screenshot()])
+  commands.push(['photo', 'Screenshot della pagina intera', screenshot])
   for (const [icon, text, fn] of commands) row(text, 'Comando', icon, fn)
   for (const name of spaces.names())
     if (name !== spaces.active()) row(name, 'Spazio di lavoro', 'windows', () => spaces.open(name))
@@ -372,4 +372,18 @@ function commandPalette() {
   for (const item of saved.slice(0, 300)) row(item.title, 'Preferito · ' + item.url, 'star', () => go(item.url))
   for (const item of recent.slice(0, 300)) row(item.title || item.url, 'Cronologia · ' + item.url, 'history', () => go(item.url))
   m.show()
+}
+
+// Screenshot dell'intera pagina: il motore lo salva tra i download, con data e
+// ora locali nel nome, e lo mostra nell'elenco come un file scaricato.
+function screenshot() {
+  const p = current()
+  if (!p?.url || p.loading || p.library) return
+  const d = new Date()
+  const z = (n) => String(n).padStart(2, '0')
+  const stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.${z(d.getSeconds())}`
+  post('screenshot', p.id, stamp)
+}
+function screenshotFailed() {
+  inform('Screenshot non riuscito', 'La pagina non si è lasciata catturare. Riprova a caricamento finito.')
 }

@@ -44,7 +44,7 @@ What Aegis adds is the browser around it: vertical tabs, split view, a side pane
 <td width="33%" valign="top">
 
 ### 🛡️ Private by default
-Ads and trackers blocked with Brave's adblock-rust engine, encrypted DNS, private windows, per-site permissions. Crash reports never leave your PC.
+Ads, trackers and cookie banners blocked with Brave's adblock-rust engine, fingerprinting protection, encrypted DNS, private windows, per-site permissions. Crash reports never leave your PC.
 
 </td>
 <td width="33%" valign="top">
@@ -149,6 +149,9 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 
 **Privacy**
 - Ad and tracker blocking: EasyList and EasyPrivacy through Brave's [adblock-rust](https://github.com/brave/adblock-rust), with path rules, exceptions and cosmetic filters
+- Cookie banners hidden with the Fanboy Cookie Monster list (switch in Settings → Privacy)
+- Fingerprinting protection: generic CPU, memory, WebGL and font answers, plus a tiny per-site noise on canvas, audio and text measurement that changes at every launch; a site can be excluded from the shield menu
+- Clear a site's cookies and storage when its last tab closes (off by default), with per-site exceptions
 - Per-site switch, private windows and site permissions
 - Per-site settings from the shield menu: JavaScript off, images off, muted by default and remembered zoom, listed in Settings with a reset button
 - Encrypted DNS with Cloudflare, Quad9, Google or your own server
@@ -161,6 +164,7 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 **Tools**
 - Built-in password manager: encrypted on this device, asks before saving, fills only when you choose, password generator, CSV import and export
 - Animated download button with live progress and recent files
+- Full-page screenshot (`Ctrl+Shift+S`, menu or command palette): saved as PNG in Downloads and listed with your downloads
 - Multi-connection downloads on Windows: large files are split into parallel parts when the server supports it (8 connections by default, 1–32 in Settings), otherwise a normal single download
 - On-device English to Italian translation (Mozilla Bergamot): the page text never leaves your PC
 - 16 page styles (night mode, warm light, large text, reading column…) and on-demand tools: clean link, QR code, page outline, reading time, video speed, mute
@@ -220,7 +224,7 @@ When a new version is out, Aegis shows a banner. Save your work and click **Scar
 
 ## 🐧 Linux and macOS
 
-These versions use WebKit instead of WebView2. Every ✅ below was checked in the code, and most are also tested automatically on GitHub's virtual machines at every change: blocking, translation, tools, styles, tab previews, downloads (progress, cancel, completion), read aloud on macOS, light mode, bookmarks, menus, window resizing and updates. Passwords, sync and bookmark import are covered by unit tests on both systems. Nothing has been tested on real hardware yet.
+These versions use WebKit instead of WebView2. Every ✅ below was checked in the code, and most are also tested automatically on GitHub's virtual machines at every change: blocking, cookie banners, fingerprinting protection, clearing site data on close, full-page screenshots, translation, tools, styles, tab previews, downloads (progress, cancel, completion), read aloud on macOS, light mode, bookmarks, menus, window resizing and updates. Passwords, sync and bookmark import are covered by unit tests on both systems. Nothing has been tested on real hardware yet.
 
 | Feature | Windows | Linux | macOS |
 | --- | :---: | :---: | :---: |
@@ -232,8 +236,12 @@ These versions use WebKit instead of WebView2. Every ✅ below was checked in th
 | Bookmarks, history, bookmark import | ✅ | ✅ | ✅ |
 | Password manager, also in the side panel | ✅ | ✅ | ✅ |
 | Workspaces and command palette (`Ctrl+K`) | ✅ | ✅ | ✅ |
+| Full-page screenshot | ✅ | ✅ | ✅ |
 | Per-site JavaScript, images, sound and zoom | ✅ | ✅ | ✅ |
 | Ad and tracker blocking, per-site switch | ✅ | ✅ ¹ | ✅ ¹ |
+| Cookie banners hidden | ✅ | ✅ ¹ | ✅ ¹ |
+| Fingerprinting protection, per-site exclusion | ✅ | ✅ | ✅ |
+| Clear site data when its last tab closes | ✅ | ✅ | ✅ |
 | Private windows | ✅ | ✅ | ✅ |
 | On-device translation | ✅ | ✅ | ✅ |
 | Page styles and on-demand tools | ✅ | ✅ | ✅ |
@@ -272,6 +280,7 @@ On macOS use `Cmd` instead of `Ctrl`.
 | `Ctrl+D` | Bookmark page | `Ctrl+Shift+A` | Search tabs |
 | `Ctrl+H` | History | `Ctrl+Tab` | Next tab |
 | `Ctrl+J` | Downloads | `Ctrl+K` | Command palette |
+| `Ctrl+B` | Bookmarks | `Ctrl+Shift+S` | Full-page screenshot |
 
 ## 🛠️ Build from source
 

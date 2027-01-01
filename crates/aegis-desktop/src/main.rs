@@ -33,6 +33,7 @@ mod reader;
 mod session_mode;
 mod shell_page;
 mod shell_profile;
+mod shot;
 mod store;
 mod studio;
 mod sync;

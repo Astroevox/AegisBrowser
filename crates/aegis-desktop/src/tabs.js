@@ -543,7 +543,7 @@ document.addEventListener('keydown', (e) => {
 // Usata dalla barra e, tramite il programma, quando il focus è su una pagina.
 function shortcut(key, shift) {
   if ($('dialog[open]')) return false
-  if (shift && !['t', 'a', 'n', 'tab', 'r'].includes(key)) return false
+  if (shift && !['t', 'a', 'n', 'tab', 'r', 's'].includes(key)) return false
   let f = {
     l: () => {
       addr.focus()
@@ -559,6 +559,7 @@ function shortcut(key, shift) {
     j: () => library('downloads'),
   }[key]
   if (shift && key === 'a') f = searchTabs
+  if (shift && key === 's') f = screenshot
   if (key === 'k') f = commandPalette
   if (/^[1-9]$/.test(key))
     f = () => {

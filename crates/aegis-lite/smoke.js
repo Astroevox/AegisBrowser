@@ -300,7 +300,9 @@
       current().zoom = 1.5
       send('zoom', '1.5')
       site.zoomChanged(current())
-      go('https://en.wikipedia.org/wiki/Rome')
+      // Rome a 150% fa cadere WebKitGTK sul runner (bug di harfbuzz, anche senza
+      // Aegis attivo): si usa un altro indirizzo della stessa pagina.
+      go('https://en.wikipedia.org/wiki/Italy?zoom=1')
       await wait(8000)
       const zoomed = await loaded((x) => normal.width / x.width > 1.4)
       say({ zoomed, before: normal.width })
@@ -320,9 +322,11 @@
       site.set(W, 'mute', true)
       post('siteMute', current().id, 'on')
       await wait(1500)
-      const muted = await probe(`(()=>{const a=new Audio();a.play().catch(()=>{});
-        const v=document.createElement('video');document.body.append(v);
-        return [a.muted,[...document.querySelectorAll('video')].every(x=>x.muted)]})()`)
+      // I video aggiunti dopo si spengono quando partono.
+      await probe(`(()=>{window.__a=new Audio();__a.play().catch(()=>{});
+        const v=document.createElement('video');document.body.append(v);v.play().catch(()=>{});return 1})()`)
+      await wait(1000)
+      const muted = await probe(`[__a.muted,[...document.querySelectorAll('video')].every(x=>x.muted)]`)
       post('siteMute', current().id, 'off')
       await wait(1500)
       const unmuted = await probe(`[...document.querySelectorAll('video')].some(x=>x.muted)`)
@@ -342,6 +346,29 @@
     check('schede dello spazio ritrovate', pages.map((p) => tabUrl(p)).filter(Boolean).length === tabsBefore)
     spaces.remove('Prova')
     check('spazio eliminato', !spaces.names().includes('Prova'))
+
+    // Screenshot dell'intera pagina: più alto della finestra, salvato tra i download.
+    if (!document.body.classList.contains('os-windows')) {
+      go('https://en.wikipedia.org/wiki/Italy')
+      await until(() => current().visited && /Italy/.test(current().title) && !current().loading, 40)
+      await wait(3000)
+      const [viewW, viewH] = await probe('[innerWidth, innerHeight]')
+      let shotItem = null
+      const event = downloadEvent
+      downloadEvent = (item) => {
+        if (item.run === 'shot') shotItem = item
+        event(item)
+      }
+      screenshot()
+      await until(() => shotItem, 60)
+      downloadEvent = event
+      say({ screenshot: shotItem && { name: shotItem.name, width: shotItem.width, height: shotItem.height, size: shotItem.received }, viewW, viewH })
+      check(
+        'screenshot della pagina intera',
+        shotItem?.state === 'done' && /^Screenshot en\.wikipedia\.org /.test(shotItem.name) &&
+          shotItem.width >= viewW * 0.9 && shotItem.height > viewH * 3,
+      )
+    }
 
     // Privacy: banner dei cookie, impronta digitale, dati cancellati alla chiusura.
     if (!document.body.classList.contains('os-windows')) {
