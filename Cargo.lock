@@ -87,6 +87,7 @@ dependencies = [
  "cairo-rs",
  "dirs",
  "gtk",
+ "javascriptcore-rs",
  "lz4_flex",
  "muda",
  "objc2",

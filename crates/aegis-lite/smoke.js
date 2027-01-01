@@ -300,8 +300,8 @@
       current().zoom = 1.5
       send('zoom', '1.5')
       site.zoomChanged(current())
-      // Rome a 150% fa cadere WebKitGTK sul runner (bug di harfbuzz, anche senza
-      // Aegis attivo): si usa un altro indirizzo della stessa pagina.
+      // Rome a 150% fa cadere WebKitGTK sul runner (asserzione di harfbuzz, con o
+      // senza JavaScript e impronta): si usa un altro indirizzo della stessa pagina.
       go('https://en.wikipedia.org/wiki/Italy?zoom=1')
       await wait(8000)
       const zoomed = await loaded((x) => normal.width / x.width > 1.4)

@@ -264,24 +264,180 @@ mod system {
     }
 
     /// Screenshot dell'intera pagina a piena risoluzione, tagliato a `max_height`.
+    /// Oltre i 32767 pixel cairo non crea la superficie e WebKit fallisce: allora
+    /// la pagina si scorre e si compone a pezzi.
     pub fn capture_page(
         view: &WebView,
         max_height: u32,
         done: impl FnOnce(Option<Vec<u8>>) + 'static,
     ) {
         use webkit2gtk::{SnapshotOptions, SnapshotRegion};
-        view.webview().snapshot(
+        let web = view.webview();
+        let retry = web.clone();
+        web.snapshot(
             SnapshotRegion::FullDocument,
             SnapshotOptions::NONE,
             None::<&gtk::gio::Cancellable>,
-            move |result| {
-                done(
-                    result
-                        .ok()
-                        .and_then(|surface| full_png(&surface, max_height)),
-                )
+            move |result| match result.ok().and_then(|s| full_png(&s, max_height)) {
+                Some(png) => done(Some(png)),
+                None => stitch(retry, max_height, Box::new(done)),
             },
         );
+    }
+
+    /// Esegue uno script nella pagina e passa il risultato in JSON.
+    fn page_json(
+        web: &webkit2gtk::WebView,
+        script: &str,
+        then: impl FnOnce(Option<serde_json::Value>) + 'static,
+    ) {
+        use javascriptcore::ValueExt as _;
+        web.run_javascript(script, None::<&gtk::gio::Cancellable>, move |result| {
+            then(
+                result
+                    .ok()
+                    .and_then(|r| r.js_value())
+                    .and_then(|v| v.to_json(0))
+                    .and_then(|text| serde_json::from_str(&text).ok()),
+            )
+        });
+    }
+
+    /// Stato della cattura a pezzi.
+    struct Stitch {
+        web: webkit2gtk::WebView,
+        /// Altezza da catturare e altezza visibile, in pixel CSS.
+        total: f64,
+        view: f64,
+        width: f64,
+        restore: f64,
+        /// Pixel dell'immagine per pixel CSS, letto dal primo pezzo.
+        scale: f64,
+        target: Option<gtk::cairo::ImageSurface>,
+        done: Option<Box<dyn FnOnce(Option<Vec<u8>>)>>,
+    }
+
+    fn stitch(web: webkit2gtk::WebView, max_height: u32, done: Box<dyn FnOnce(Option<Vec<u8>>)>) {
+        let measure = web.clone();
+        page_json(
+            &measure,
+            "[scrollY, innerHeight, document.documentElement.scrollHeight, innerWidth]",
+            move |value| {
+                let metrics: Option<Vec<f64>> = value.and_then(|v| {
+                    v.as_array()
+                        .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
+                });
+                let Some([restore, view, height, width]) = metrics.as_deref().map(|m| {
+                    let mut out = [0.; 4];
+                    for (slot, value) in out.iter_mut().zip(m) {
+                        *slot = *value;
+                    }
+                    out
+                }) else {
+                    return done(None);
+                };
+                if view < 1. || width < 1. || height < 1. {
+                    return done(None);
+                }
+                let state = Rc::new(RefCell::new(Stitch {
+                    web,
+                    total: height.min(f64::from(max_height)),
+                    view,
+                    width,
+                    restore,
+                    scale: 1.,
+                    target: None,
+                    done: Some(done),
+                }));
+                slice(state, 0.);
+            },
+        );
+    }
+
+    /// Scorre fino a `y`, aspetta il disegno e cattura la parte visibile.
+    fn slice(state: Rc<RefCell<Stitch>>, y: f64) {
+        let web = state.borrow().web.clone();
+        // Dal secondo pezzo testate e barre fisse si nascondono: non si ripetono.
+        let hide = if y > 0. {
+            "if(!window.__aegisShot){window.__aegisShot=[];for(const e of document.querySelectorAll('body *')){\
+             const p=getComputedStyle(e).position;if(p==='fixed'||p==='sticky'){\
+             __aegisShot.push([e,e.style.visibility]);e.style.visibility='hidden'}}}"
+        } else {
+            ""
+        };
+        page_json(
+            &web,
+            &format!("{hide};scrollTo(0,{y});scrollY"),
+            move |value| {
+                let Some(top) = value.and_then(|v| v.as_f64()) else {
+                    return finish(&state, false);
+                };
+                glib::timeout_add_local_once(Duration::from_millis(250), move || {
+                    use webkit2gtk::{SnapshotOptions, SnapshotRegion};
+                    let web = state.borrow().web.clone();
+                    web.snapshot(
+                        SnapshotRegion::Visible,
+                        SnapshotOptions::NONE,
+                        None::<&gtk::gio::Cancellable>,
+                        move |result| {
+                            let painted =
+                                result.ok().and_then(|surface| paint(&state, &surface, top));
+                            let (next, total) = {
+                                let s = state.borrow();
+                                (top + s.view, s.total)
+                            };
+                            match painted {
+                                None => finish(&state, false),
+                                Some(()) if next >= total || next <= y => finish(&state, true),
+                                Some(()) => slice(state, next),
+                            }
+                        },
+                    );
+                });
+            },
+        );
+    }
+
+    fn paint(state: &Rc<RefCell<Stitch>>, surface: &gtk::cairo::Surface, top: f64) -> Option<()> {
+        use gtk::cairo::{Context, Format, ImageSurface};
+        let source = ImageSurface::try_from(surface.clone()).ok()?;
+        let mut s = state.borrow_mut();
+        if s.target.is_none() {
+            s.scale = f64::from(source.width()) / s.width;
+            let height = (s.total * s.scale).round().max(1.) as i32;
+            s.target = Some(ImageSurface::create(Format::Rgb24, source.width(), height).ok()?);
+        }
+        let target = s.target.as_ref()?;
+        let context = Context::new(target).ok()?;
+        context
+            .set_source_surface(&source, 0., (top * s.scale).round())
+            .ok()?;
+        context.paint().ok()?;
+        Some(())
+    }
+
+    /// Rimette la pagina com'era e consegna l'immagine.
+    fn finish(state: &Rc<RefCell<Stitch>>, ok: bool) {
+        let (web, restore, done, target) = {
+            let mut s = state.borrow_mut();
+            (s.web.clone(), s.restore, s.done.take(), s.target.take())
+        };
+        page_json(
+            &web,
+            &format!(
+                "for(const [e,v] of window.__aegisShot||[])e.style.visibility=v;\
+                 delete window.__aegisShot;scrollTo(0,{restore});1"
+            ),
+            |_| {},
+        );
+        let png = target.filter(|_| ok).and_then(|target| {
+            let mut out = Vec::new();
+            target.write_to_png(&mut out).ok()?;
+            Some(out)
+        });
+        if let Some(done) = done {
+            done(png);
+        }
     }
 
     fn full_png(surface: &gtk::cairo::Surface, max_height: u32) -> Option<Vec<u8>> {
