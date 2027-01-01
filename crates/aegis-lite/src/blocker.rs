@@ -36,6 +36,9 @@ pub struct Blocker {
     domains: Arc<HashSet<String>>,
     choice: Arc<Mutex<Choice>>,
     sites: Arc<Mutex<SitePrefs>>,
+    profile: Arc<std::path::PathBuf>,
+    /// Cambia a ogni avvio: l'impronta protetta non resta uguale tra le sessioni.
+    seed: u32,
 }
 
 fn sorted(names: HashSet<String>) -> Vec<String> {
@@ -198,6 +201,8 @@ impl Blocker {
             domains: Arc::new(lists::domains(profile)),
             choice: Arc::default(),
             sites: Arc::default(),
+            profile: Arc::new(profile.to_path_buf()),
+            seed: lists::session_seed(),
         }
     }
 
@@ -206,25 +211,41 @@ impl Blocker {
         lists::refresh(profile, || self.choice.lock().is_ok_and(|c| c.lists_off));
     }
 
-    pub fn configure(&self, raw: &str) {
-        if let Some(new) = Choice::parse(raw)
-            && let Ok(mut choice) = self.choice.lock()
-        {
+    /// Vero se cambia la lista dei cookie: va scaricata prima di rifare le regole.
+    pub fn configure(&self, raw: &str) -> bool {
+        let Some(new) = Choice::parse(raw) else {
+            return false;
+        };
+        let changed = new
+            .cookies
+            .is_some_and(|on| lists::set_cookies(&self.profile, on));
+        if let Ok(mut choice) = self.choice.lock() {
             *choice = new;
         }
+        changed
     }
 
-    /// Vero se cambia qualcosa: le regole vanno ricompilate solo per le immagini.
-    pub fn configure_sites(&self, raw: &str) -> bool {
+    /// `(immagini, script)`: vero se cambiano le regole delle immagini, da
+    /// ricompilare, o lo script contro l'impronta, da dare a tutte le viste.
+    pub fn configure_sites(&self, raw: &str) -> (bool, bool) {
         let Some(new) = SitePrefs::parse(raw) else {
-            return false;
+            return (false, false);
         };
         let Ok(mut sites) = self.sites.lock() else {
-            return false;
+            return (false, false);
         };
         let images = sites.no_images != new.no_images;
+        let script = sites.document_script(self.seed) != new.document_script(self.seed);
         *sites = new;
-        images
+        (images, script)
+    }
+
+    /// Script eseguito all'inizio di ogni documento delle pagine.
+    pub fn document_script(&self) -> String {
+        self.sites
+            .lock()
+            .map(|s| s.document_script(self.seed))
+            .unwrap_or_default()
     }
 
     /// Vero se la pagina all'indirizzo `url` può eseguire JavaScript.
@@ -327,10 +348,17 @@ mod tests {
         blocker.configure(r#"{"on":false,"off":[]}"#);
         assert!(blocker.plain(temp.path()).is_none());
         // Le immagini spente per sito restano anche senza blocco.
-        assert!(blocker.configure_sites(r#"{"js":["a.test"],"images":["img.test"]}"#));
+        assert_eq!(
+            blocker.configure_sites(r#"{"js":["a.test"],"images":["img.test"]}"#),
+            (true, false)
+        );
         assert!(!blocker.script_allowed("https://www.a.test/x"));
         assert!(blocker.script_allowed("aegis://localhost/"));
-        assert!(!blocker.configure_sites(r#"{"js":[],"images":["img.test"]}"#));
+        assert_eq!(
+            blocker.configure_sites(r#"{"js":[],"images":["img.test"],"fp":["x.test"]}"#),
+            (false, true)
+        );
+        assert!(blocker.document_script().contains(r#"["x.test"]"#));
         let plain = blocker.plain(temp.path()).unwrap();
         assert!(plain.builtin.is_empty());
         assert_eq!(plain.no_images, ["img.test"]);

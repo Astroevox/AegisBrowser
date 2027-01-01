@@ -88,6 +88,8 @@ pub(crate) struct InnerWebView {
   is_inspector_open: Arc<AtomicBool>,
   pending_scripts: Arc<Mutex<Option<Vec<String>>>>,
   is_in_fixed_parent: bool,
+  /// Aegis: script sostituibile con `set_document_script`.
+  document_script: std::cell::RefCell<Option<UserScript>>,
 
   #[cfg(feature = "x11")]
   x11: Option<X11Data>,
@@ -330,6 +332,7 @@ impl InnerWebView {
       pending_scripts: Arc::new(Mutex::new(Some(Vec::new()))),
 
       is_in_fixed_parent,
+      document_script: Default::default(),
       #[cfg(feature = "x11")]
       x11: None,
 
@@ -713,6 +716,28 @@ impl InnerWebView {
       });
     }
 
+    Ok(())
+  }
+
+  pub fn set_document_script(&self, js: &str) -> Result<()> {
+    let manager = self
+      .webview
+      .user_content_manager()
+      .ok_or(Error::InitScriptError)?;
+    if let Some(old) = self.document_script.borrow_mut().take() {
+      manager.remove_script(&old);
+    }
+    if !js.is_empty() {
+      let script = UserScript::new(
+        js,
+        UserContentInjectedFrames::AllFrames,
+        UserScriptInjectionTime::Start,
+        &[],
+        &[],
+      );
+      manager.add_script(&script);
+      *self.document_script.borrow_mut() = Some(script);
+    }
     Ok(())
   }
 

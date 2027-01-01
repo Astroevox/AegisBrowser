@@ -323,6 +323,7 @@ function removeTabs(victims) {
     draw()
     if (isHistory(active.library)) renderList()
   }
+  site.checkClosed()
 }
 function home() {
   let p = current()
@@ -469,6 +470,7 @@ function update(n, k, v) {
     remember(p)
     studio.visited(p)
     site.visited(p)
+    site.checkClosed()
   }
   if (k === 'title' && p.visited && $('#historyFlag').checked) {
     let found = recent.find((x) => x.url === p.url)

@@ -342,6 +342,64 @@
     check('schede dello spazio ritrovate', pages.map((p) => tabUrl(p)).filter(Boolean).length === tabsBefore)
     spaces.remove('Prova')
     check('spazio eliminato', !spaces.names().includes('Prova'))
+
+    // Privacy: banner dei cookie, impronta digitale, dati cancellati alla chiusura.
+    if (!document.body.classList.contains('os-windows')) {
+      const E = 'https://example.org/'
+      const open = async () => {
+        add(E)
+        await until(() => current().visited && /example/i.test(current().title) && !current().loading, 40)
+        await wait(2000)
+      }
+      await open()
+      const banner = await probe(`(()=>{const d=document.createElement('div');d.id='AcceptCookie';
+        d.textContent='cookie';document.body.append(d);return getComputedStyle(d).display})()`)
+      await wait(1500)
+      const bannerLater = await probe(`getComputedStyle(document.getElementById('AcceptCookie')).display`)
+      say({ banner, bannerLater })
+      check('banner dei cookie nascosto', banner === 'none' || bannerLater === 'none')
+
+      // Un rettangolo di un solo colore: senza rumore tutti i pixel sono uguali.
+      const canvas = `(()=>{const c=document.createElement('canvas');c.width=200;c.height=60;
+        const x=c.getContext('2d');x.fillStyle='#f60';x.fillRect(0,0,200,60);
+        const d=x.getImageData(0,0,200,60).data;let n=0;
+        for(let i=0;i<d.length;i+=4)if(d[i]!==d[0]||d[i+1]!==d[1]||d[i+2]!==d[2])n++;return n})()`
+      const guarded = await probe(`[navigator.hardwareConcurrency, ${canvas}]`)
+      site.toggle('fp')
+      await wait(8000)
+      const free = await probe(`[navigator.hardwareConcurrency, ${canvas}]`)
+      site.toggle('fp')
+      await wait(6000)
+      say({ guarded, free })
+      check('impronta protetta', guarded[0] === 4)
+      check('canvas con rumore', guarded[1] > 0)
+      check('sito escluso dalla protezione', free[1] === 0)
+
+      const box = $('#clearFlag')
+      box.checked = true
+      box.onchange({ target: box })
+      await probe(`document.cookie='aegis=1; max-age=3600; path=/'; localStorage.setItem('aegis','1'); 1`)
+      const stored = await probe(`[document.cookie, localStorage.getItem('aegis')]`)
+      closeTab(current().id)
+      await wait(5000)
+      await open()
+      const after = await probe(`[document.cookie, localStorage.getItem('aegis')]`)
+      say({ stored, after })
+      check('dati salvati dal sito', /aegis=1/.test(stored[0]) && stored[1] === '1')
+      check('dati cancellati alla chiusura', !/aegis=/.test(after[0]) && after[1] === null)
+      // Con l'eccezione i dati restano.
+      site.toggle('keep')
+      await probe(`document.cookie='aegis=2; max-age=3600; path=/'; localStorage.setItem('aegis','2'); 1`)
+      closeTab(current().id)
+      await wait(5000)
+      await open()
+      const kept = await probe(`[document.cookie, localStorage.getItem('aegis')]`)
+      say({ kept })
+      check('dati tenuti con eccezione', /aegis=2/.test(kept[0]) && kept[1] === '2')
+      site.toggle('keep')
+      box.checked = false
+      box.onchange({ target: box })
+    }
   } catch (error) {
     check('errore: ' + error, false)
   }

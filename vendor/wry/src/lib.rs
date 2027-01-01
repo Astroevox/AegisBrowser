@@ -1999,6 +1999,13 @@ impl WebView {
     self.webview.url()
   }
 
+  /// Aegis: sostituisce lo script eseguito all'inizio di ogni documento, in tutti
+  /// i riquadri, aggiunto con questo metodo. Con testo vuoto lo toglie. Vale dalla
+  /// navigazione successiva.
+  pub fn set_document_script(&self, js: &str) -> Result<()> {
+    self.webview.set_document_script(js)
+  }
+
   /// Evaluate and run javascript code.
   pub fn evaluate_script(&self, js: &str) -> Result<()> {
     self

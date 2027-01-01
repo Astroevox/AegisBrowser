@@ -16,15 +16,51 @@ const site = (() => {
       if (entry.js === false) item.js = false
       if (entry.images === false) item.images = false
       if (entry.mute === true) item.mute = true
+      if (entry.fp === false) item.fp = false
+      if (entry.keep === true) item.keep = true
       if (Object.keys(item).length) out[host.toLowerCase()] = item
     }
     return out
   }
   const get = (url) => prefs[hostOf(url)] || {}
-  // Il motore applica JavaScript e immagini; zoom e audio restano qui.
+  let fingerprint = read('fingerprint', true) !== false
+  let clearData = read('clearData', false) === true
+  // Il motore applica JavaScript, immagini e protezione dall'impronta; zoom e audio restano qui.
   function sync() {
     const hosts = (key) => Object.keys(prefs).filter((h) => prefs[h][key] === false)
-    send('sitePrefs', JSON.stringify({ js: hosts('js'), images: hosts('images') }))
+    send(
+      'sitePrefs',
+      JSON.stringify({ js: hosts('js'), images: hosts('images'), fp: hosts('fp'), fingerprint }),
+    )
+  }
+
+  // --- dati dei siti alla chiusura dell'ultima scheda ---
+  // Contano come aperti anche il pannello laterale e le schede degli altri spazi.
+  const seen = new Set()
+  let open = new Set()
+  function hostsOpen() {
+    const out = new Set()
+    const note = (url) => {
+      const host = web(url) && hostOf(url)
+      if (host) out.add(host)
+    }
+    for (const p of pages) note(tabUrl(p))
+    note(studio.sideUrl())
+    for (const items of spaces.saved()) for (const item of items) note(item.url)
+    return out
+  }
+  function checkClosed() {
+    const now = hostsOpen()
+    for (const host of now) seen.add(host)
+    const closed = [...open].filter((host) => !now.has(host))
+    open = now
+    if (!clearData || aegisMode === 'private' || !closed.length) return
+    const keep = Object.keys(prefs).filter((host) => prefs[host].keep)
+    // Il motore confronta i siti registrabili: mail.esempio.it tiene aperto esempio.it.
+    send(
+      'siteClosed',
+      JSON.stringify({ closed, open: [...now], keep, seen: [...seen].slice(-500) }),
+    )
   }
   function set(url, key, value) {
     const host = hostOf(url)
@@ -36,7 +72,7 @@ const site = (() => {
     else delete next[host]
     if (!persist('sitePrefs', next)) return
     prefs = clean(next)
-    if (key === 'js' || key === 'images') sync()
+    if (key === 'js' || key === 'images' || key === 'fp') sync()
     render()
   }
   // Pagina caricata: zoom del sito e, se scelto, audio spento.
@@ -61,8 +97,9 @@ const site = (() => {
       post('siteMute', p.id, entry.mute ? 'off' : 'on')
       return
     }
+    if (key === 'keep') return set(p.url, 'keep', entry.keep ? undefined : true)
     set(p.url, key, entry[key] === false ? undefined : false)
-    // JavaScript e immagini cambiano dal caricamento successivo; senza cache,
+    // JavaScript, immagini e impronta cambiano dal caricamento successivo; senza cache,
     // perché le immagini già in memoria non passerebbero dal filtro.
     send('reload', 'hard')
   }
@@ -76,6 +113,10 @@ const site = (() => {
     m.item(entry.js === false ? 'close' : 'check', entry.js === false ? 'JavaScript bloccato' : 'JavaScript consentito', () => toggle('js'))
     m.item(entry.images === false ? 'close' : 'check', entry.images === false ? 'Immagini bloccate' : 'Immagini consentite', () => toggle('images'))
     m.item(entry.mute ? 'mute' : 'check', entry.mute ? 'Audio spento' : 'Audio consentito', () => toggle('mute'))
+    if (fingerprint)
+      m.item(entry.fp === false ? 'close' : 'shield', entry.fp === false ? 'Impronta non protetta' : 'Impronta protetta', () => toggle('fp'))
+    if (clearData)
+      m.item(entry.keep ? 'check' : 'trash', entry.keep ? 'Dati tenuti alla chiusura' : 'Dati cancellati alla chiusura', () => toggle('keep'))
     m.item('search', 'Zoom ' + Math.round((entry.zoom || 1) * 100) + '% · ripristina', () => {
       set(p.url, 'zoom', undefined)
       p.zoom = 1
@@ -88,6 +129,8 @@ const site = (() => {
       entry.js === false && 'JavaScript bloccato',
       entry.images === false && 'immagini bloccate',
       entry.mute && 'audio spento',
+      entry.fp === false && 'impronta non protetta',
+      entry.keep && 'dati tenuti',
       entry.zoom && 'zoom ' + Math.round(entry.zoom * 100) + '%',
     ]
       .filter(Boolean)
@@ -117,8 +160,38 @@ const site = (() => {
     if (!hosts.length)
       box.append(elem('div', 'empty', 'Nessun sito con impostazioni proprie. Cambiale dallo scudo nella barra degli indirizzi.'))
   }
-  return { get, visited, zoomChanged, menu, toggle, render, sync, set }
+  function init() {
+    const flag = (selector, value, change) => {
+      const box = $(selector)
+      box.checked = value
+      box.onchange = () => change(box.checked) === false && (box.checked = !box.checked)
+    }
+    flag('#fingerprintFlag', fingerprint, (on) => {
+      if (!persist('fingerprint', on)) return false
+      fingerprint = on
+      sync()
+    })
+    flag('#clearFlag', clearData, (on) => {
+      if (!persist('clearData', on)) return false
+      clearData = on
+      open = hostsOpen()
+    })
+    flag('#cookieFlag', shield.cookies !== false, (on) => {
+      const next = { ...shield, cookies: on }
+      if (!persist('shield', next)) return false
+      shield = next
+      sendShield()
+    })
+    render()
+    sync()
+  }
+  return { get, visited, zoomChanged, menu, toggle, render, sync, set, init, checkClosed }
 })()
+
+// Chiamata da studio.js, dove `site` indica il sito del pannello.
+function siteDataCheck() {
+  site.checkClosed()
+}
 
 // --- spazi di lavoro ---
 const spaces = (() => {
@@ -181,6 +254,7 @@ const spaces = (() => {
     if (active || pages.length) select((active || pages[0]).id)
     else add()
     snapshot()
+    site.checkClosed()
   }
   function create(name, empty = true) {
     name = String(name || '').trim().slice(0, 24)
@@ -240,7 +314,9 @@ const spaces = (() => {
     $('#spaceCancel').onclick = () => $('#spaceDialog').close()
     label()
   }
-  return { open, create, remove, menu, names, init, active: () => state.active }
+  // Le schede salvate degli spazi non attivi.
+  const saved = () => names().filter((n) => n !== state.active).map((n) => state.list[n])
+  return { open, create, remove, menu, names, init, saved, active: () => state.active }
 })()
 
 // --- palette comandi (Ctrl+K) ---

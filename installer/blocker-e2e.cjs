@@ -110,6 +110,10 @@ const LIST = `! Lista di prova in formato EasyList
 ||trackmetrics.example^$third-party
 /banner-ads/*
 `
+// Lista dei banner dei cookie: una regola cosmetica generica come in Fanboy.
+const COOKIES = `! Lista di prova dei banner dei cookie
+###AcceptCookie
+`
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
 
 function page(visit) {
@@ -120,7 +124,7 @@ function page(visit) {
       )})`,
   ).join(';')
   return `<!doctype html><meta charset="utf-8"><title>Prova blocco</title>
-<h1>Prova blocco</h1><script>
+<h1>Prova blocco</h1><div id="AcceptCookie">Accetta i cookie</div><script>
 window.result = {}
 function load(id, tag, src) {
   const el = document.createElement(tag)
@@ -163,6 +167,8 @@ async function run() {
   const { srv, hits, port } = await server(tls)
   const listFile = path.join(tls.dir, 'easylist.txt')
   fs.writeFileSync(listFile, LIST)
+  const cookieFile = path.join(tls.dir, 'cookies.txt')
+  fs.writeFileSync(cookieFile, COOKIES)
   const child = spawn(
     path.resolve('target/debug/aegis-desktop.exe'),
     ['--check-shell', '--site=example.org'],
@@ -175,6 +181,7 @@ async function run() {
           `--host-resolver-rules="MAP * 127.0.0.1:${port}, EXCLUDE localhost, EXCLUDE aegis.localhost"`,
         AEGIS_QA_CA: tls.file,
         AEGIS_QA_LISTS: listFile,
+        AEGIS_QA_COOKIES: cookieFile,
       },
     },
   )
@@ -223,6 +230,15 @@ async function run() {
           ),
         15000,
       )
+      // Il banner dei cookie: nascosto quando il blocco è attivo sul sito.
+      const bannerHidden = async () =>
+        await tab.evaluate(
+          'getComputedStyle(document.getElementById("AcceptCookie")).display === "none"',
+        )
+      let hidden = false
+      try {
+        hidden = await until(bannerHidden, 4000)
+      } catch {}
       tab.close()
       await delay(300)
       const reached = (r) =>
@@ -231,9 +247,10 @@ async function run() {
             (h.v === v && r.url.includes(h.host + h.path)) ||
             (r.url.startsWith('/') && h.v === v && h.host === host && h.path === r.url),
         )
-      return { v, result, reached }
+      return { v, result, reached, hidden }
     }
     function expect(state, blocking, label) {
+      assert.equal(state.hidden, blocking, `${label}: banner dei cookie nascosto`)
       for (const r of RESOURCES) {
         const stop = blocking && r.blocked
         assert.equal(
@@ -252,7 +269,7 @@ async function run() {
     // 1. Blocco attivo: annunci e tracker non partono, il resto si carica.
     expect(await visitSite('news.example'), true, 'news.example')
     console.log(
-      'Blocco attivo: 4 richieste di annunci e tracker mai arrivate al server, 3 risorse normali caricate OK',
+      'Blocco attivo: 4 richieste di annunci e tracker mai arrivate al server, banner dei cookie nascosto, 3 risorse normali caricate OK',
     )
 
     // 2. Interruttore per sito: su news.example il blocco si spegne.

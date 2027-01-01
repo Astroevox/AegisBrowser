@@ -69,6 +69,7 @@ pub enum Op {
     SessionList,
     SessionPreview,
     Shield,
+    SiteClosed,
     SiteMute,
     SitePrefs,
     SiteProbe,
@@ -166,8 +167,29 @@ impl App {
             Op::ProfileList => self.profile_list(None),
             Op::ProfileOpen => self.profile_open(&value),
             Op::ProfileSave => self.profile_save(&value),
-            Op::Shield => self.blocker.configure(&value),
-            Op::SitePrefs => self.blocker.configure_sites(&value),
+            Op::Shield => {
+                if self.blocker.configure(&value) {
+                    let (blocker, profile) = (self.blocker.clone(), self.dir.clone());
+                    std::thread::spawn(move || blocker.update_lists(&profile));
+                }
+            }
+            Op::SitePrefs => {
+                if self.blocker.configure_sites(&value) {
+                    let script = self.blocker.document_script();
+                    let side = self.side.as_ref().map(|(_, view)| view);
+                    for view in self.views.values().chain(side) {
+                        let _ = view.set_document_script(&script);
+                    }
+                }
+            }
+            Op::SiteClosed => {
+                if let Some(clearing) = crate::lists::Clearing::parse(&value)
+                    && !clearing.sites.is_empty()
+                {
+                    self.pending_clear.push(clearing);
+                    self.clear_pending();
+                }
+            }
             Op::SiteMute => {
                 if let Some(view) = self.views.get(&id) {
                     let _ = view.evaluate_script(&crate::page::mute_script(value == "on"));
@@ -296,6 +318,23 @@ impl App {
         }
     }
 
+    /// Cancella i dati dei siti chiusi con una vista del profilo delle pagine; senza
+    /// viste aspetta la prossima.
+    pub(crate) fn clear_pending(&mut self) {
+        let view = self
+            .views
+            .iter()
+            .find(|(id, _)| !self.manager.routed.contains(id))
+            .map(|(_, view)| view)
+            .or(self.side.as_ref().map(|(_, view)| view))
+            .or_else(|| self.shared.then_some(&self.ui));
+        let Some(view) = view else { return };
+        for clearing in std::mem::take(&mut self.pending_clear) {
+            let hosts = clearing.hosts.clone();
+            let _ = runtime::clear_site_data(view, &hosts, move |domain| clearing.covers(domain));
+        }
+    }
+
     /// Chiude il menu e ridisegna dopo un comando che cambia ciò che si vede.
     fn applied(&mut self) {
         self.panel = None;
@@ -351,6 +390,9 @@ impl App {
                 let _ = runtime::set_autofill(&view, self.autofill);
                 self.views.insert(id, view);
                 self.manager.page_created();
+                if !self.pending_clear.is_empty() {
+                    self.clear_pending();
+                }
                 let _ = self.ui.evaluate_script(&format!(
                     "localExtensions.route({id},{})",
                     self.manager.routed.contains(&id)

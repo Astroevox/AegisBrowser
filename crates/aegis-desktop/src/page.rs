@@ -15,6 +15,7 @@ pub fn protect(view: &WebView, proxy: &EventLoopProxy<Msg>, blocker: &Blocker) {
     });
     let scripts = blocker.clone();
     let _ = runtime::script_policy(view, move |url| scripts.script_allowed(url));
+    let _ = view.set_document_script(&blocker.document_script());
     let _ = runtime::on_process_failed(view, |failure| crash::engine(&failure));
     let report = proxy.clone();
     let offer = proxy.clone();

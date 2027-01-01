@@ -52,6 +52,8 @@ impl DisplayMode {
 // L'ordine conta: le viste vanno rilasciate prima della finestra e dei contesti.
 pub struct App {
     pub bookmark_sources: Vec<crate::bookmarks::Source>,
+    /// Siti da cancellare quando ci sarà una vista del profilo delle pagine.
+    pub pending_clear: Vec<crate::lists::Clearing>,
     pub side: Option<(String, WebView)>,
     /// Zoom del pannello: scelto dalla persona, oppure `None` per adattarlo.
     pub side_zoom: Option<f64>,
@@ -138,6 +140,11 @@ impl App {
                 std::fs::create_dir_all(&folder).is_ok()
                     && std::fs::copy(list, folder.join("easylist.txt")).is_ok()
                     && std::fs::write(folder.join("easyprivacy.txt"), "").is_ok()
+                    // Lista dei banner dei cookie: quella del test, o vuota.
+                    && match std::env::var_os("AEGIS_QA_COOKIES") {
+                        Some(file) => std::fs::copy(file, folder.join(crate::lists::COOKIES)).is_ok(),
+                        None => std::fs::write(folder.join(crate::lists::COOKIES), "").is_ok(),
+                    }
             });
         #[cfg(not(feature = "qa"))]
         let qa_lists = false;
@@ -163,6 +170,7 @@ impl App {
         )?;
         Ok(Self {
             bookmark_sources: Vec::new(),
+            pending_clear: Vec::new(),
             side: None,
             side_zoom: None,
             side_scale: 1.,

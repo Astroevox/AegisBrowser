@@ -3,7 +3,9 @@
 //! Parte comune a Windows (motore `adblock`) e a WebKit (content blocker).
 //! EasyList ed EasyPrivacy sono scritte dagli autori di EasyList
 //! (<https://easylist.to/>) e distribuite con doppia licenza GPLv3 oppure
-//! CC BY-SA 3.0. Non sono incluse nel programma: si scaricano nel profilo.
+//! CC BY-SA 3.0. La EasyList Cookie List, per i banner dei cookie, è di Fanboy
+//! (<https://secure.fanboy.co.nz/>) con licenza CC BY 3.0. Non sono incluse nel
+//! programma: si scaricano nel profilo.
 use std::{
     collections::HashSet,
     io::{Read, Write},
@@ -12,13 +14,22 @@ use std::{
 };
 
 /// Nome del file nel profilo e indirizzo di origine.
-pub const SOURCES: [(&str, &str); 2] = [
+pub const SOURCES: [(&str, &str); 3] = [
     ("easylist.txt", "https://easylist.to/easylist/easylist.txt"),
     (
         "easyprivacy.txt",
         "https://easylist.to/easylist/easyprivacy.txt",
     ),
+    (
+        COOKIES,
+        "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+    ),
 ];
+/// Lista dei banner dei cookie: si usa solo se la scelta è attiva.
+pub const COOKIES: &str = "cookies.txt";
+/// File che spegne la lista dei cookie. Sta nel profilo perché il motore si
+/// prepara all'avvio, prima che la barra invii le sue scelte.
+const NO_COOKIES: &str = "no-cookies";
 const MAX_LIST_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -26,17 +37,47 @@ pub fn folder(profile: &Path) -> PathBuf {
     profile.join("lists")
 }
 
+/// Vero se i banner dei cookie vanno nascosti (la scelta predefinita).
+pub fn cookies_on(profile: &Path) -> bool {
+    !folder(profile).join(NO_COOKIES).exists()
+}
+
+/// Salva la scelta sui banner dei cookie; vero se è cambiata.
+pub fn set_cookies(profile: &Path, on: bool) -> bool {
+    if cookies_on(profile) == on {
+        return false;
+    }
+    let marker = folder(profile).join(NO_COOKIES);
+    if on {
+        let _ = std::fs::remove_file(marker);
+    } else {
+        let _ = std::fs::create_dir_all(folder(profile));
+        let _ = std::fs::write(marker, b"");
+    }
+    true
+}
+
+/// Le liste in uso: quella dei cookie solo se è attiva.
+pub fn sources(profile: &Path) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    let cookies = cookies_on(profile);
+    SOURCES
+        .iter()
+        .filter(move |(name, _)| cookies || *name != COOKIES)
+}
+
 /// Dominio registrabile: `a.example.co.uk` diventa `example.co.uk`.
 pub fn site(host: &str) -> &str {
     psl::domain_str(host).unwrap_or(host)
 }
 
-/// Stato scelto dalla barra: `{"on": bool, "off": ["sito", …], "lists"?: bool}`.
+/// Stato scelto dalla barra: `{"on": bool, "off": ["sito", …], "lists"?: bool, "cookies"?: bool}`.
 #[derive(Default)]
 pub struct Choice {
     pub off: bool,
     pub lists_off: bool,
     pub allowed_sites: HashSet<String>,
+    /// Banner dei cookie nascosti; `None` se la barra non lo dice.
+    pub cookies: Option<bool>,
 }
 
 impl Choice {
@@ -46,22 +87,39 @@ impl Choice {
             on: bool,
             off: Vec<String>,
             lists: Option<bool>,
+            cookies: Option<bool>,
         }
         let raw: Raw = serde_json::from_str(raw).ok()?;
         Some(Self {
             off: !raw.on,
             lists_off: !raw.lists.unwrap_or(true),
             allowed_sites: raw.off.iter().map(|h| site(h).to_owned()).collect(),
+            cookies: raw.cookies,
         })
     }
 }
 
-/// Impostazioni per sito scelte dalla barra: `{"js": [host, …], "images": [host, …]}`
-/// elenca i siti dove JavaScript o le immagini sono spenti. Vale anche per i sottodomini.
-#[derive(Default, Debug, PartialEq, Eq)]
+/// Impostazioni per sito scelte dalla barra: `{"js": [host, …], "images": [host, …],
+/// "fp": [host, …], "fingerprint": bool}` elenca i siti dove JavaScript, immagini o
+/// protezione dall'impronta sono spenti. Vale anche per i sottodomini.
+#[derive(Debug, PartialEq, Eq)]
 pub struct SitePrefs {
     pub no_js: HashSet<String>,
     pub no_images: HashSet<String>,
+    pub no_fingerprint: HashSet<String>,
+    /// Protezione dall'impronta attiva in generale.
+    pub fingerprint: bool,
+}
+
+impl Default for SitePrefs {
+    fn default() -> Self {
+        Self {
+            no_js: HashSet::new(),
+            no_images: HashSet::new(),
+            no_fingerprint: HashSet::new(),
+            fingerprint: true,
+        }
+    }
 }
 
 impl SitePrefs {
@@ -72,6 +130,9 @@ impl SitePrefs {
             js: Vec<String>,
             #[serde(default)]
             images: Vec<String>,
+            #[serde(default)]
+            fp: Vec<String>,
+            fingerprint: Option<bool>,
         }
         let raw: Raw = serde_json::from_str(raw).ok()?;
         let hosts = |list: Vec<String>| {
@@ -89,7 +150,26 @@ impl SitePrefs {
         Some(Self {
             no_js: hosts(raw.js),
             no_images: hosts(raw.images),
+            no_fingerprint: hosts(raw.fp),
+            fingerprint: raw.fingerprint.unwrap_or(true),
         })
+    }
+
+    /// Script da eseguire all'inizio di ogni documento; vuoto se la protezione è spenta.
+    /// `seed` cambia a ogni avvio: l'impronta non resta uguale tra una sessione e l'altra.
+    pub fn document_script(&self, seed: u32) -> String {
+        if !self.fingerprint {
+            return String::new();
+        }
+        let mut exempt: Vec<_> = self.no_fingerprint.iter().collect();
+        exempt.sort_unstable();
+        include_str!("fingerprint.js")
+            .replacen(
+                "__EXEMPT__",
+                &serde_json::to_string(&exempt).unwrap_or_default(),
+                1,
+            )
+            .replacen("__SEED__", &seed.to_string(), 1)
     }
 
     /// Vero se `host`, o un suo dominio superiore, è nell'elenco.
@@ -120,6 +200,82 @@ impl SitePrefs {
     }
 }
 
+/// Siti da cancellare dopo la chiusura della loro ultima scheda.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Clearing {
+    /// Siti registrabili: i cookie si cancellano per dominio.
+    pub sites: Vec<String>,
+    /// Host visti in questa sessione per quei siti, con e senza `www.`.
+    pub hosts: Vec<String>,
+}
+
+impl Clearing {
+    /// `{"closed": [host], "open": [host], "keep": [host], "seen": [host]}` dalla barra.
+    /// Un sito resta se uno dei suoi host è ancora aperto o fra le eccezioni.
+    pub fn parse(raw: &str) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            closed: Vec<String>,
+            #[serde(default)]
+            open: Vec<String>,
+            #[serde(default)]
+            keep: Vec<String>,
+            #[serde(default)]
+            seen: Vec<String>,
+        }
+        let raw: Raw = serde_json::from_str(raw).ok()?;
+        let clean = |list: Vec<String>| -> Vec<String> {
+            list.into_iter()
+                .take(1000)
+                .map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase())
+                .filter(|h| {
+                    h.contains('.')
+                        && h.len() <= 253
+                        && h.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+                })
+                .collect()
+        };
+        let busy: HashSet<String> = clean(raw.open)
+            .into_iter()
+            .chain(clean(raw.keep))
+            .map(|h| site(&h).to_owned())
+            .collect();
+        let mut sites: Vec<String> = clean(raw.closed)
+            .iter()
+            .map(|h| site(h).to_owned())
+            .filter(|s| !busy.contains(s))
+            .collect();
+        sites.sort_unstable();
+        sites.dedup();
+        let mut hosts: Vec<String> = clean(raw.seen)
+            .into_iter()
+            .filter(|h| sites.iter().any(|s| site(h) == s))
+            .chain(sites.iter().cloned())
+            .flat_map(|h| [format!("www.{}", h.trim_start_matches("www.")), h])
+            .collect();
+        hosts.sort_unstable();
+        hosts.dedup();
+        Some(Self { sites, hosts })
+    }
+
+    /// Vero se il dominio di un cookie o di un archivio appartiene a un sito da cancellare.
+    pub fn covers(&self, domain: &str) -> bool {
+        let domain = domain.trim_start_matches('.').trim_end_matches('.');
+        self.sites
+            .iter()
+            .any(|s| site(&domain.to_ascii_lowercase()) == s)
+    }
+}
+
+/// Numero diverso a ogni avvio, per il rumore della protezione dall'impronta.
+pub fn session_seed() -> u32 {
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    (now.subsec_nanos() ^ (now.as_secs() as u32)).wrapping_mul(2_654_435_761) ^ std::process::id()
+}
+
 /// Lista interna più quella facoltativa dell'utente, `blocklist.txt` nel profilo.
 pub fn domains(profile: &Path) -> HashSet<String> {
     let mut domains: HashSet<String> = parse(include_str!("blocklist.txt")).collect();
@@ -141,8 +297,7 @@ fn parse(list: &str) -> impl Iterator<Item = String> + '_ {
 /// Testo delle liste salvate nel profilo; quelle mancanti non contano.
 pub fn texts(profile: &Path) -> Vec<String> {
     let folder = folder(profile);
-    SOURCES
-        .iter()
+    sources(profile)
         .filter_map(|(name, _)| std::fs::read_to_string(folder.join(name)).ok())
         .collect()
 }
@@ -150,7 +305,7 @@ pub fn texts(profile: &Path) -> Vec<String> {
 /// Scarica le liste vecchie o mancanti, finché `stop` non chiede di smettere.
 /// Blocca il chiamante: va eseguita in un thread a parte.
 pub fn refresh(profile: &Path, stop: impl Fn() -> bool) {
-    for (name, url) in SOURCES {
+    for (name, url) in sources(profile) {
         // Ricontrollato a ogni giro: la scelta può cambiare durante il download.
         if stop() {
             break;
@@ -219,6 +374,21 @@ mod tests {
         // Con le liste spente non si scarica nulla: il file mancante resta mancante.
         refresh(temp.path(), || true);
         assert_eq!(texts(temp.path()).len(), 1);
+        // La lista dei cookie conta solo se la scelta è attiva.
+        save(
+            &folder(temp.path()).join(COOKIES),
+            b"[Adblock]\n##.cookie\n",
+        )
+        .unwrap();
+        assert!(cookies_on(temp.path()));
+        assert_eq!(texts(temp.path()).len(), 2);
+        assert!(set_cookies(temp.path(), false));
+        assert!(!set_cookies(temp.path(), false));
+        assert_eq!(texts(temp.path()).len(), 1);
+        assert!(set_cookies(temp.path(), true));
+        assert_eq!(texts(temp.path()).len(), 2);
+        let choice = Choice::parse(r#"{"on":true,"off":[],"cookies":false}"#).unwrap();
+        assert_eq!(choice.cookies, Some(false));
     }
 
     #[test]
@@ -235,7 +405,39 @@ mod tests {
         assert!(!prefs.images_allowed("img.test"));
         assert!(prefs.images_allowed("example.com"));
         assert_eq!(SitePrefs::parse("{}"), Some(SitePrefs::default()));
+        let script = SitePrefs::parse(r#"{"fp":["b.test","a.test"]}"#)
+            .unwrap()
+            .document_script(7);
+        assert!(script.contains(r#"const exempt = ["a.test","b.test"]"#));
+        assert!(script.contains("let seed = 7 >>> 0"));
+        assert!(!script.contains("__"));
+        let off = SitePrefs::parse(r#"{"fingerprint":false}"#).unwrap();
+        assert!(off.document_script(7).is_empty());
         assert!(SitePrefs::parse("[").is_none());
+    }
+
+    #[test]
+    fn clears_only_sites_without_open_tabs() {
+        let clearing = Clearing::parse(
+            r#"{"closed":["mail.example.com","news.test","kept.org","bad host"],
+                "open":["www.example.com"],"keep":["kept.org"],
+                "seen":["a.news.test","other.test"]}"#,
+        )
+        .unwrap();
+        assert_eq!(clearing.sites, ["news.test"]);
+        assert_eq!(
+            clearing.hosts,
+            [
+                "a.news.test",
+                "news.test",
+                "www.a.news.test",
+                "www.news.test"
+            ]
+        );
+        assert!(clearing.covers(".news.test"));
+        assert!(clearing.covers("a.news.test"));
+        assert!(!clearing.covers("example.com"));
+        assert!(Clearing::parse("{}").is_none());
     }
 
     #[test]

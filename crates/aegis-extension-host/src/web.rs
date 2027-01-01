@@ -152,6 +152,56 @@ pub fn filter_requests(
     }
 }
 
+/// Cancella cookie e dati salvati dei siti chiusi. `hosts` sono le origini da
+/// svuotare; `covers(dominio)` sceglie i cookie, che valgono per dominio.
+pub fn clear_site_data(
+    view: &WebView,
+    hosts: &[String],
+    covers: impl Fn(&str) -> bool + 'static,
+) -> Result<()> {
+    let webview = view.webview();
+    for host in hosts {
+        for scheme in ["https", "http"] {
+            // Gli host arrivano già controllati: solo lettere, cifre, punti e trattini.
+            if !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            {
+                continue;
+            }
+            let params = format!(r#"{{"origin":"{scheme}://{host}","storageTypes":"all"}}"#);
+            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+            // SAFETY: chiamata sul thread del controllo, che possiede il gestore.
+            unsafe {
+                webview.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Storage.clearDataForOrigin"),
+                    &HSTRING::from(params),
+                    &done,
+                )?;
+            }
+        }
+    }
+    // SAFETY: gestore dei cookie del profilo, usato sul thread del controllo.
+    unsafe {
+        let manager = webview.cast::<ICoreWebView2_2>()?.CookieManager()?;
+        let keep = manager.clone();
+        let found = GetCookiesCompletedHandler::create(Box::new(move |result, list| {
+            result?;
+            let Some(list) = list else { return Ok(()) };
+            let mut count = 0;
+            list.Count(&mut count)?;
+            for index in 0..count {
+                let cookie = list.GetValueAtIndex(index)?;
+                if covers(&text(|p| cookie.Domain(p))?) {
+                    let _ = keep.DeleteCookie(&cookie);
+                }
+            }
+            Ok(())
+        }));
+        manager.GetCookies(&HSTRING::new(), &found)
+    }
+}
+
 /// Ricarica senza cache: le risorse già in memoria passano di nuovo dal filtro.
 pub fn hard_reload(view: &WebView) -> Result<()> {
     let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));

@@ -64,6 +64,8 @@ pub(crate) struct InnerWebView {
   // the webview gets dropped, otherwise we'll have a memory leak
   #[allow(dead_code)]
   drag_drop_controller: Option<DragDropController>,
+  /// Aegis: (generazione, identificativo) dello script sostituibile.
+  document_script: std::rc::Rc<RefCell<(u64, Option<String>)>>,
 }
 
 impl Drop for InnerWebView {
@@ -167,6 +169,7 @@ impl InnerWebView {
       webview,
       env,
       drag_drop_controller,
+      document_script: Default::default(),
     };
 
     if is_child {
@@ -1302,6 +1305,47 @@ impl InnerWebView {
       Some(Self::parent_subclass_proc),
       PARENT_SUBCLASS_ID as _,
     );
+  }
+
+  /// Aegis: l'aggiunta è asincrona; un identificativo superato si toglie appena arriva.
+  pub fn set_document_script(&self, js: &str) -> Result<()> {
+    let state = self.document_script.clone();
+    let generation = {
+      let mut slot = state.borrow_mut();
+      slot.0 += 1;
+      if let Some(old) = slot.1.take() {
+        unsafe {
+          let _ = self
+            .webview
+            .RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old));
+        }
+      }
+      slot.0
+    };
+    if js.is_empty() {
+      return Ok(());
+    }
+    let webview = self.webview.clone();
+    let handler =
+      AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |result, id| {
+        if result.is_ok() {
+          let mut slot = state.borrow_mut();
+          if slot.0 == generation {
+            slot.1 = Some(id);
+          } else {
+            unsafe {
+              let _ = webview.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id));
+            }
+          }
+        }
+        Ok(())
+      }));
+    unsafe {
+      self
+        .webview
+        .AddScriptToExecuteOnDocumentCreated(&HSTRING::from(js), &handler)
+        .map_err(Into::into)
+    }
   }
 
   #[inline]

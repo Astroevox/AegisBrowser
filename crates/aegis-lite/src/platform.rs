@@ -191,6 +191,43 @@ mod system {
             .is_some()
     }
 
+    /// Cancella cookie e dati salvati dei siti per cui `covers(dominio)` è vero.
+    /// WebKitGTK raggruppa i dati per dominio registrabile.
+    pub fn clear_sites(view: &WebView, covers: impl Fn(&str) -> bool + 'static) {
+        use webkit2gtk::{
+            WebContextExt, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes,
+        };
+        let Some(manager) = view
+            .webview()
+            .context()
+            .and_then(|context| context.website_data_manager())
+        else {
+            return;
+        };
+        let keep = manager.clone();
+        manager.fetch(
+            WebsiteDataTypes::ALL,
+            None::<&gtk::gio::Cancellable>,
+            move |found| {
+                let Ok(found) = found else { return };
+                let victims: Vec<_> = found
+                    .into_iter()
+                    .filter(|data| data.name().is_some_and(|name| covers(&name)))
+                    .collect();
+                if victims.is_empty() {
+                    return;
+                }
+                let refs: Vec<&webkit2gtk::WebsiteData> = victims.iter().collect();
+                keep.remove(
+                    WebsiteDataTypes::ALL,
+                    &refs,
+                    None::<&gtk::gio::Cancellable>,
+                    |_| {},
+                );
+            },
+        );
+    }
+
     /// Immagine della parte visibile della pagina, in PNG largo al massimo 480 px.
     pub fn snapshot(view: &WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
         use webkit2gtk::{SnapshotOptions, SnapshotRegion};
@@ -452,6 +489,39 @@ mod system {
         false
     }
 
+    /// Cancella cookie e dati salvati dei siti per cui `covers(dominio)` è vero.
+    /// WebKit raggruppa i dati per dominio registrabile (`displayName`).
+    pub fn clear_sites(view: &WebView, covers: impl Fn(&str) -> bool + 'static) {
+        use objc2_foundation::NSArray;
+        use objc2_web_kit::{WKWebsiteDataRecord, WKWebsiteDataStore};
+        let Some(main) = MainThreadMarker::new() else {
+            return;
+        };
+        // SAFETY: oggetti WebKit validi, usati sul thread principale.
+        unsafe {
+            let store = view.webview().configuration().websiteDataStore();
+            let types = WKWebsiteDataStore::allWebsiteDataTypes(main);
+            let keep = (store.clone(), types.clone());
+            let found = RcBlock::new(
+                move |records: std::ptr::NonNull<NSArray<WKWebsiteDataRecord>>| {
+                    let records = records.as_ref();
+                    let victims: Vec<Retained<WKWebsiteDataRecord>> = records
+                        .iter()
+                        .filter(|record| covers(&record.displayName().to_string()))
+                        .collect();
+                    if victims.is_empty() {
+                        return;
+                    }
+                    let list = NSArray::from_retained_slice(&victims);
+                    let done = RcBlock::new(|| {});
+                    keep.0
+                        .removeDataOfTypes_forDataRecords_completionHandler(&keep.1, &list, &done);
+                },
+            );
+            store.fetchDataRecordsOfTypes_completionHandler(&types, &found);
+        }
+    }
+
     /// Immagine della parte visibile della pagina, in PNG largo 480 px.
     pub fn snapshot(view: &WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
         use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
@@ -608,6 +678,8 @@ mod system {
     pub fn cancel_download(_path: &Path) -> bool {
         false
     }
+    pub fn clear_sites(_view: &WebView, _covers: impl Fn(&str) -> bool + 'static) {}
+
     pub fn snapshot(_view: &WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
         done(None)
     }

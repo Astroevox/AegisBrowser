@@ -359,6 +359,8 @@ const studio = (() => {
     sendLayout()
     if (site) send('sideZoom', site.zoom)
     send('side', site ? site.url : '')
+    // Il sito tolto dal pannello può essere l'ultimo aperto.
+    if (typeof siteDataCheck === 'function') siteDataCheck()
   }
   function drawSideApps() {
     const box = $('#sideApps')
@@ -479,6 +481,7 @@ const studio = (() => {
     $('#side').hidden = true
     send('side', '')
     sendLayout()
+    if (typeof siteDataCheck === 'function') siteDataCheck()
   }
   function toggleSide() {
     if (sideApp === null) openSide(String(read('sideApp', 'Note')))
@@ -834,6 +837,8 @@ const studio = (() => {
     },
     sideFailed: closeSide,
     openSide,
+    // Indirizzo del sito aperto nel pannello, vuoto con le note o a pannello chiuso.
+    sideUrl: () => (sideApp && sideApp !== 'Note' ? sideSite(sideApp)?.url || '' : ''),
     sideSites,
     // Aggiunge un sito al pannello; falso se il nome c'è già o la lista è piena.
     addSide(name, url) {

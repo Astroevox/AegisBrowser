@@ -88,6 +88,9 @@ pub struct Blocker {
     /// Liste estese, sostituite per intero dopo un aggiornamento.
     engine: Arc<RwLock<Option<Engine>>>,
     settings: Arc<Mutex<Settings>>,
+    profile: Arc<PathBuf>,
+    /// Cambia a ogni avvio: l'impronta protetta non resta uguale tra le sessioni.
+    seed: u32,
 }
 
 /// Vero se l'insieme contiene il nome o un suo dominio superiore.
@@ -122,8 +125,9 @@ fn cache(profile: &Path) -> Option<PathBuf> {
     let folder = lists::folder(profile);
     let mut hasher = DefaultHasher::new();
     env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    lists::cookies_on(profile).hash(&mut hasher);
     let mut any = false;
-    for (name, _) in lists::SOURCES {
+    for (name, _) in lists::sources(profile) {
         let meta = std::fs::metadata(folder.join(name)).ok();
         any |= meta.is_some();
         meta.map(|m| (m.len(), m.modified().ok())).hash(&mut hasher);
@@ -162,6 +166,8 @@ impl Blocker {
             domains: Arc::new(lists::domains(profile)),
             engine: Arc::new(RwLock::new(engine)),
             settings: Arc::default(),
+            profile: Arc::new(profile.to_path_buf()),
+            seed: lists::session_seed(),
         }
     }
 
@@ -198,20 +204,40 @@ impl Blocker {
         sweep(&file);
     }
 
-    pub fn configure(&self, raw: &str) {
-        if let Some(choice) = Choice::parse(raw)
-            && let Ok(mut settings) = self.settings.lock()
-        {
+    /// Vero se cambia la lista dei cookie: il motore va preparato di nuovo con
+    /// `update_lists`, in un thread a parte.
+    pub fn configure(&self, raw: &str) -> bool {
+        let Some(choice) = Choice::parse(raw) else {
+            return false;
+        };
+        let changed = choice
+            .cookies
+            .is_some_and(|on| lists::set_cookies(&self.profile, on));
+        if let Ok(mut settings) = self.settings.lock() {
             settings.choice = choice;
         }
+        changed
     }
 
-    pub fn configure_sites(&self, raw: &str) {
-        if let Some(prefs) = SitePrefs::parse(raw)
-            && let Ok(mut settings) = self.settings.lock()
-        {
-            settings.sites = prefs;
-        }
+    /// Vero se cambia lo script contro l'impronta: va dato a tutte le viste.
+    pub fn configure_sites(&self, raw: &str) -> bool {
+        let Some(prefs) = SitePrefs::parse(raw) else {
+            return false;
+        };
+        let Ok(mut settings) = self.settings.lock() else {
+            return false;
+        };
+        let changed = settings.sites.document_script(self.seed) != prefs.document_script(self.seed);
+        settings.sites = prefs;
+        changed
+    }
+
+    /// Script eseguito all'inizio di ogni documento delle pagine.
+    pub fn document_script(&self) -> String {
+        self.settings
+            .lock()
+            .map(|s| s.sites.document_script(self.seed))
+            .unwrap_or_default()
     }
 
     /// Vero se la pagina all'indirizzo `url` può eseguire JavaScript.

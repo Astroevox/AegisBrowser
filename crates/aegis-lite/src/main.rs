@@ -218,6 +218,8 @@ struct App {
     side_scale: f64,
     /// Strumenti di stile attivi, uno per bit come su Windows.
     style_mask: u16,
+    /// Siti chiusi da cancellare appena c'è una vista delle pagine.
+    pending_clear: Vec<lists::Clearing>,
     panel: Option<native_panel::Panel>,
     current: u64,
     insets: Layout,
@@ -255,7 +257,6 @@ impl App {
         let mut builder = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_bounds(page_rect(&self.win, &self.insets, Slot::Whole))
             .with_incognito(self.mode == Mode::Private)
-            .with_url(url)
             // Anche le cornici interne passano di qui: oltre a HTTPS servono
             // gli indirizzi generati dalla pagina stessa.
             .with_navigation_handler(|s| {
@@ -387,6 +388,8 @@ impl App {
         }
         let view = platform::attach(builder, &self.win)?;
         platform::filter_view(&view);
+        // Prima del primo caricamento: anche la prima pagina è protetta.
+        let _ = view.set_document_script(&self.blocker.document_script());
         #[cfg(target_os = "linux")]
         if hook {
             let proxy = self.proxy.clone();
@@ -396,6 +399,7 @@ impl App {
         }
         #[cfg(not(target_os = "linux"))]
         let _ = hook;
+        view.load_url(url)?;
         Ok(view)
     }
 
@@ -469,6 +473,9 @@ impl App {
                 None => match self.page(id, url) {
                     Ok(view) => {
                         self.views.insert(id, view);
+                        if !self.pending_clear.is_empty() {
+                            self.clear_pending();
+                        }
                         true
                     }
                     Err(_) => false,
@@ -509,6 +516,21 @@ impl App {
         let _ = view.zoom(self.side_scale);
         if self.side_zoom.is_none() {
             let _ = view.evaluate_script("window.__aegisFit?.()");
+        }
+    }
+
+    /// Cancella i dati dei siti chiusi: i dati sono del contesto, basta una vista qualsiasi.
+    fn clear_pending(&mut self) {
+        if self.mode == Mode::Private {
+            self.pending_clear.clear();
+            return;
+        }
+        let side = self.side.as_ref().map(|(_, view)| view);
+        let Some(view) = self.views.values().chain(side).next() else {
+            return;
+        };
+        for clearing in std::mem::take(&mut self.pending_clear) {
+            platform::clear_sites(view, move |domain| clearing.covers(domain));
         }
     }
 
@@ -730,14 +752,41 @@ impl App {
             }
             "shield" => {
                 if value != self.shield {
-                    self.blocker.configure(&value);
+                    let cookies = self.blocker.configure(&value);
                     self.shield = value;
-                    self.rebuild_rules();
+                    if cookies {
+                        // La lista dei cookie può mancare: prima si scarica.
+                        let (blocker, dir, reply) =
+                            (self.blocker.clone(), self.dir.clone(), self.proxy.clone());
+                        std::thread::spawn(move || {
+                            blocker.update_lists(&dir);
+                            let rules = blocker.plain(&dir).map(|plain| rules::encode(&plain));
+                            let _ = reply.send_event(Msg::Rules(rules));
+                        });
+                    } else {
+                        self.rebuild_rules();
+                    }
                 }
             }
             "sitePrefs" => {
-                if self.blocker.configure_sites(&value) {
+                let (images, script) = self.blocker.configure_sites(&value);
+                if images {
                     self.rebuild_rules();
+                }
+                if script {
+                    let script = self.blocker.document_script();
+                    let side = self.side.as_ref().map(|(_, view)| view);
+                    for view in self.views.values().chain(side) {
+                        let _ = view.set_document_script(&script);
+                    }
+                }
+            }
+            "siteClosed" => {
+                if let Some(clearing) = lists::Clearing::parse(&value)
+                    && !clearing.sites.is_empty()
+                {
+                    self.pending_clear.push(clearing);
+                    self.clear_pending();
                 }
             }
             "siteMute" => {
@@ -1136,6 +1185,7 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         side_zoom: None,
         side_scale: 1.,
         style_mask: 0,
+        pending_clear: Vec::new(),
         panel: None,
         current: 0,
         insets: Layout::default(),

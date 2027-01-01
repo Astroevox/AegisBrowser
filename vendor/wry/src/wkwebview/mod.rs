@@ -158,6 +158,9 @@ pub(crate) struct InnerWebView {
   #[cfg(target_os = "macos")]
   // We need this to update the traffic light inset
   parent_view: Option<Retained<WryWebViewParent>>,
+  /// Aegis: gli script fissi, da rimettere dopo `removeAllUserScripts`, e quello sostituibile.
+  user_scripts: std::cell::RefCell<Vec<Retained<WKUserScript>>>,
+  document_script: std::cell::RefCell<Option<Retained<WKUserScript>>>,
 }
 
 impl InnerWebView {
@@ -583,6 +586,8 @@ impl InnerWebView {
         is_child,
         #[cfg(target_os = "macos")]
         parent_view: None,
+        user_scripts: Default::default(),
+        document_script: Default::default(),
       };
 
       // Initialize scripts
@@ -735,7 +740,31 @@ r#"Object.defineProperty(window, 'ipc', {
         for_main_only,
       );
       self.manager.addUserScript(&script);
+      self.user_scripts.borrow_mut().push(script);
     }
+  }
+
+  /// WebKit non toglie un solo script: si tolgono tutti e si rimettono quelli fissi.
+  pub fn set_document_script(&self, js: &str) -> crate::Result<()> {
+    unsafe {
+      self.manager.removeAllUserScripts();
+      for script in self.user_scripts.borrow().iter() {
+        self.manager.addUserScript(script);
+      }
+      let script = (!js.is_empty()).then(|| {
+        WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+          WKUserScript::alloc(self.mtm),
+          &NSString::from_str(js),
+          WKUserScriptInjectionTime::AtDocumentStart,
+          false,
+        )
+      });
+      if let Some(script) = &script {
+        self.manager.addUserScript(script);
+      }
+      *self.document_script.borrow_mut() = script;
+    }
+    Ok(())
   }
 
   pub fn load_url(&self, url: &str) -> crate::Result<()> {
