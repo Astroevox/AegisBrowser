@@ -731,17 +731,35 @@ struct Attempt {
 }
 
 /// Quello che il controllore usa della finestra.
+/// Numero della vista del pannello laterale, uguale in tutte e due le versioni.
+const SIDE_VIEW: u64 = 900_000_000;
+
 pub struct Host<'a> {
     pub views: &'a HashMap<u64, WebView>,
+    /// Il sito aperto nel pannello laterale: riceve le password come una scheda.
+    pub side: Option<&'a WebView>,
     pub current: u64,
     pub scale: f64,
     pub proxy: &'a EventLoopProxy<Msg>,
 }
 
 impl Host<'_> {
+    fn view(&self, id: u64) -> Option<&WebView> {
+        if id == SIDE_VIEW {
+            self.side
+        } else {
+            self.views.get(&id)
+        }
+    }
+
+    /// Vero per la scheda in primo piano e per il pannello laterale aperto.
+    fn shown(&self, id: u64) -> bool {
+        self.current == id || (id == SIDE_VIEW && self.side.is_some())
+    }
+
     /// Origine mostrata adesso dalla scheda.
     fn site(&self, id: u64) -> Option<String> {
-        origin(&self.views.get(&id)?.url().ok()?)
+        origin(&self.view(id)?.url().ok()?)
     }
 
     fn later(&self, wait: Duration, event: Event) {
@@ -832,13 +850,13 @@ impl Passwords {
     /// Restituisce il codice da eseguire nella barra.
     pub fn event(&mut self, event: Event, host: &Host) -> Option<String> {
         self.offers
-            .retain(|id, (_, at)| host.views.contains_key(id) && at.elapsed() < KEEP_OFFER);
+            .retain(|id, (_, at)| host.view(*id).is_some() && at.elapsed() < KEEP_OFFER);
         match event {
             Event::Page(id, site, note) => self.page(id, site, note, host),
             Event::Check(id) => {
                 let attempt = self.tries.get_mut(&id)?;
                 attempt.polls += 1;
-                let view = host.views.get(&id).filter(|_| attempt.polls <= POLLS);
+                let view = host.view(id).filter(|_| attempt.polls <= POLLS);
                 let Some(view) = view else {
                     self.tries.remove(&id);
                     return None;
@@ -877,7 +895,7 @@ impl Passwords {
     }
 
     fn page(&mut self, id: u64, site: String, note: Note, host: &Host) -> Option<String> {
-        if self.private || !self.on || !host.views.contains_key(&id) {
+        if self.private || !self.on || !host.view(id).is_some() {
             return None;
         }
         match note {
@@ -900,10 +918,10 @@ impl Passwords {
                 fresh,
                 max,
             } => {
-                if host.current != id || host.site(id)? != site {
+                if !host.shown(id) || host.site(id)? != site {
                     return None;
                 }
-                let area = host.views.get(&id)?.bounds().ok()?;
+                let area = host.view(id)?.bounds().ok()?;
                 let at: LogicalPosition<f64> = area.position.to_logical(host.scale);
                 let size: LogicalSize<f64> = area.size.to_logical(host.scale);
                 // A schermo intero la barra è nascosta e non può rispondere.
@@ -1061,7 +1079,7 @@ impl Passwords {
                 Err(error) => outcome(Err(error)),
             }),
             Command::Fill { id: login } => {
-                let site = host.site(id).filter(|_| host.current == id)?;
+                let site = host.site(id).filter(|_| host.shown(id))?;
                 let data = match vault.read() {
                     Ok(data) => data,
                     Err(error) => return Some(outcome(Err(error))),
@@ -1071,17 +1089,17 @@ impl Passwords {
                     .iter()
                     .find(|l| l.id == login && l.site == site)?;
                 let script = fill_script(&site, &found.user, &found.password, false);
-                fill(host.views.get(&id)?, host.proxy, id, &script);
+                fill(host.view(id)?, host.proxy, id, &script);
                 None
             }
             Command::Fresh { length } => {
-                let site = host.site(id).filter(|_| host.current == id)?;
+                let site = host.site(id).filter(|_| host.shown(id))?;
                 let password = match generate(length, true) {
                     Ok(password) => password,
                     Err(error) => return Some(outcome(Err(error))),
                 };
                 fill(
-                    host.views.get(&id)?,
+                    host.view(id)?,
                     host.proxy,
                     id,
                     &fill_script(&site, "", &password, true),

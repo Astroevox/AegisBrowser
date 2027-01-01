@@ -187,10 +187,13 @@ body.vertical .groupLabel {
   background: var(--chrome);
   border-bottom: 1px solid var(--line);
 }
+/* Con molti siti la striscia scorre: rotellina o trascinamento. */
 #sideApps {
   display: flex;
   flex: 1;
-  overflow: hidden;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 1px;
 }
 #sideApps button {
@@ -555,8 +558,44 @@ body.sizingSide * {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-/* Con molti siti l'intestazione scorre di lato invece di tagliarli. */
-#sideApps {
-  overflow-x: auto;
-  scrollbar-width: none;
+/* Spazio di lavoro attivo, accanto all'elenco delle schede. */
+#spaceButton {
+  flex: none;
+  width: auto;
+  height: 30px;
+  min-height: 30px;
+  max-width: 140px;
+  padding: 0 9px;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--sub);
+}
+#spaceButton span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#spaceButton svg {
+  --i: 15;
+}
+#siteList .row {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: var(--s2) 18px;
+}
+#siteList .row > span {
+  flex: 1;
+  min-width: 0;
+}
+#siteList .row > button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+#siteList small {
+  display: block;
+  color: var(--sub);
+  font-size: var(--fs-sm);
 }

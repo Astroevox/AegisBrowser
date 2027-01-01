@@ -7,7 +7,7 @@
 //! Il motore compilato sta in un file del profilo mappato in memoria: si apre in
 //! pochi millisecondi e le sue pagine non sono RAM privata del processo.
 use crate::{
-    lists::{self, Choice, site},
+    lists::{self, Choice, SitePrefs, site},
     runtime,
 };
 use adblock::{Engine, FilterSet, lists::ParseOptions, request::Request};
@@ -29,6 +29,8 @@ const MAX_MESSAGE: usize = 256 * 1024;
 #[derive(Default)]
 struct Settings {
     choice: Choice,
+    /// JavaScript e immagini spenti per sito, anche con il blocco spento.
+    sites: SitePrefs,
     blocked: u64,
     /// Host della pagina -> (richieste bloccate, momento dell'ultimo blocco).
     pages: HashMap<String, (u64, u64)>,
@@ -204,6 +206,24 @@ impl Blocker {
         }
     }
 
+    pub fn configure_sites(&self, raw: &str) {
+        if let Some(prefs) = SitePrefs::parse(raw)
+            && let Ok(mut settings) = self.settings.lock()
+        {
+            settings.sites = prefs;
+        }
+    }
+
+    /// Vero se la pagina all'indirizzo `url` può eseguire JavaScript.
+    pub fn script_allowed(&self, url: &str) -> bool {
+        let Some(name) = host(url) else {
+            return true;
+        };
+        self.settings
+            .lock()
+            .map_or(true, |s| s.sites.script_allowed(&name))
+    }
+
     #[cfg(test)]
     pub fn count(&self) -> u64 {
         self.settings.lock().map_or(0, |s| s.blocked)
@@ -256,6 +276,16 @@ impl Blocker {
             return false;
         };
         let origin = host(page).unwrap_or_default();
+        // Immagini spente per il sito: non contano come pubblicità bloccate.
+        if kind == "image"
+            && !origin.is_empty()
+            && self
+                .settings
+                .lock()
+                .is_ok_and(|s| !s.sites.images_allowed(&origin))
+        {
+            return true;
+        }
         let (on, extended) = self.active(&origin);
         if !on {
             return false;

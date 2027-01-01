@@ -56,6 +56,7 @@ pub fn encode(plain: &Plain) -> String {
     let mut out: Vec<Value> = Vec::new();
     let reserved = plain.builtin.len()
         + plain.off_sites.len()
+        + plain.no_images.len()
         + plain.exceptions.len()
         + plain.specific_only.len();
     let room = LIMIT.saturating_sub(reserved);
@@ -89,6 +90,23 @@ pub fn encode(plain: &Plain) -> String {
             .iter()
             .filter(|s| filter(s).is_some())
             .map(|s| ignore(s)),
+    );
+    // Per ultime: nessuna eccezione le annulla.
+    out.extend(
+        plain
+            .no_images
+            .iter()
+            .filter(|s| filter(s).is_some())
+            .map(|s| {
+                json!({
+                    "trigger": {
+                        "url-filter": ".*",
+                        "resource-type": ["image"],
+                        "if-domain": [format!("*{s}")],
+                    },
+                    "action": {"type": "block"},
+                })
+            }),
     );
     Value::Array(out).to_string()
 }
@@ -125,6 +143,16 @@ mod tests {
             "^[^:]+:(//)?([^/?#]*\\.)?ads\\.test[:/]"
         );
         assert_eq!(rules[3]["trigger"]["if-domain"][0], "*news.test");
+        let images = Plain {
+            off_sites: vec!["news.test".into()],
+            no_images: vec!["img.test".into(), "a(b".into()],
+            ..Plain::default()
+        };
+        let rules: Vec<Value> = serde_json::from_str(&encode(&images)).unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[1]["trigger"]["resource-type"][0], "image");
+        assert_eq!(rules[1]["trigger"]["if-domain"][0], "*img.test");
+        assert_eq!(rules[1]["action"]["type"], "block");
     }
 
     #[test]

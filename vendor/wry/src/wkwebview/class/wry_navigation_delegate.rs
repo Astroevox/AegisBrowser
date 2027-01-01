@@ -21,7 +21,8 @@ use crate::{
   wkwebview::{
     download::{navigation_download_action, navigation_download_response},
     navigation::{
-      did_commit_navigation, did_finish_navigation, navigation_policy, navigation_policy_response,
+      did_commit_navigation, did_finish_navigation, navigation_policy,
+      navigation_policy_preferences, navigation_policy_response,
       web_content_process_did_terminate,
     },
   },
@@ -57,6 +58,20 @@ define_class!(
       handler: &block2::Block<dyn Fn(WKNavigationActionPolicy)>,
     ) {
       navigation_policy(self, webview, action, handler);
+    }
+
+    // Aegis: con questa variante WebKit non chiama quella qui sopra.
+    #[unsafe(method(webView:decidePolicyForNavigationAction:preferences:decisionHandler:))]
+    fn navigation_policy_preferences(
+      &self,
+      webview: &WKWebView,
+      action: &WKNavigationAction,
+      preferences: &objc2_web_kit::WKWebpagePreferences,
+      handler: &block2::Block<
+        dyn Fn(WKNavigationActionPolicy, std::ptr::NonNull<objc2_web_kit::WKWebpagePreferences>),
+      >,
+    ) {
+      navigation_policy_preferences(self, webview, action, preferences, handler);
     }
 
     #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]

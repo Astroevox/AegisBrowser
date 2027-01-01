@@ -69,6 +69,8 @@ pub enum Op {
     SessionList,
     SessionPreview,
     Shield,
+    SiteMute,
+    SitePrefs,
     SiteProbe,
     Stop,
     Styles,
@@ -140,6 +142,7 @@ impl App {
             Op::Passwords => {
                 let host = crate::passwords::Host {
                     views: &self.views,
+                    side: self.side.as_ref().map(|(_, view)| view),
                     current: self.current,
                     scale: self.win.scale_factor(),
                     proxy: &self.proxy,
@@ -164,6 +167,12 @@ impl App {
             Op::ProfileOpen => self.profile_open(&value),
             Op::ProfileSave => self.profile_save(&value),
             Op::Shield => self.blocker.configure(&value),
+            Op::SitePrefs => self.blocker.configure_sites(&value),
+            Op::SiteMute => {
+                if let Some(view) = self.views.get(&id) {
+                    let _ = view.evaluate_script(&crate::page::mute_script(value == "on"));
+                }
+            }
             Op::UpdateCheck => self.updater.check(&self.proxy, true),
             Op::UpdateInstall => self.updater.install(&self.proxy, &value),
             Op::NewWindow => self.new_window(Mode::Window, &value),
@@ -495,6 +504,9 @@ impl App {
         let _ = match op {
             Op::Back => view.evaluate_script("history.back()"),
             Op::Forward => view.evaluate_script("history.forward()"),
+            Op::Refresh | Op::Reload if value == "hard" => {
+                runtime::hard_reload(view).map_err(|e| wry::Error::WebView2Error(e.into()))
+            }
             Op::Refresh | Op::Reload => view.reload(),
             Op::Stop => view.evaluate_script("window.stop()"),
             Op::Print => view.print(),
@@ -529,6 +541,8 @@ mod tests {
         assert_eq!(Op::parse("chromeStore"), Some(Op::ChromeStore));
         assert_eq!(Op::parse("updateInstall"), Some(Op::UpdateInstall));
         assert_eq!(Op::parse("profileOpen"), Some(Op::ProfileOpen));
+        assert_eq!(Op::parse("sitePrefs"), Some(Op::SitePrefs));
+        assert_eq!(Op::parse("siteMute"), Some(Op::SiteMute));
         // L'arresto di prova non esiste nella versione distribuita.
         assert_eq!(Op::parse("crashTest").is_some(), cfg!(feature = "qa"));
         assert_eq!(Op::parse("unknown"), None);

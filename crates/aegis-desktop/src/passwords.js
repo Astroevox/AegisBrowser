@@ -16,8 +16,11 @@ const passwords = (() => {
     revealed = null,
     limit = PAGE
 
+  // Il sito del pannello laterale riceve le password come una scheda.
+  const SIDE_VIEW = 900000000
+  const side = { id: SIDE_VIEW }
   const run = (command, tab = id) => post('passwords', tab, JSON.stringify(command))
-  const find = (tab) => pages.find((p) => p.id === tab)
+  const find = (tab) => (tab === SIDE_VIEW ? side : pages.find((p) => p.id === tab))
   const host = (site) => String(site).replace(/^https:\/\//, '')
   const origin = (url) => {
     try {
@@ -66,7 +69,7 @@ const passwords = (() => {
   const free = () =>
     !$('dialog[open]') && !current().library && (!menuActive || menuActive.passive || mine())
 
-  function choices(logins, box) {
+  function choices(logins, box, tab = id) {
     const passive = !!box
     const rect = key.getBoundingClientRect()
     const fresh = box?.fresh
@@ -89,11 +92,11 @@ const passwords = (() => {
     })
     if (fresh)
       m.item('shield', 'Genera una password robusta', () =>
-        run({ do: 'fresh', length: box.max }),
+        run({ do: 'fresh', length: box.max }, tab),
       )
     for (const login of logins)
       m.item('key', login.user || 'Senza nome utente', () =>
-        run({ do: 'fill', id: login.id }),
+        run({ do: 'fill', id: login.id }, tab),
       )
     m.line()
     m.item('settings', 'Gestisci le password', () => library('passwords'))
@@ -104,14 +107,14 @@ const passwords = (() => {
     const p = find(n)
     if (!p) return
     p.login = state
-    if (p !== current()) return
-    changed()
+    if (p !== current() && p !== side) return
+    if (p !== side) changed()
     if ((!state.logins.length && !box.fresh) || !free() || p.passwordAsk) return
-    choices(state.logins, box)
+    choices(state.logins, box, p.id)
     menuActive.suggestion = true
   }
   function leave(n) {
-    if (n === id && mine() && menuActive.suggestion) dismiss()
+    if ((n === id || n === SIDE_VIEW) && mine() && menuActive.suggestion) dismiss()
   }
 
   function ask(n, model, open) {
@@ -120,6 +123,7 @@ const passwords = (() => {
     p.passwordAsk = model
     clearTimeout(p.passwordTimer)
     p.passwordTimer = setTimeout(() => settle(p), EXPIRES)
+    if (p === side) return void (open && free() && question(p, true))
     if (p !== current()) return
     changed()
     if (open && free()) question(p, true)

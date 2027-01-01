@@ -393,20 +393,22 @@ function renderPanel(root, data, emit) {
     let label = elem('label', 'filter'),
       input = elem('input'),
       rows = elem('div')
-    input.placeholder = 'Cerca una scheda'
+    const palette = !!data.extra?.palette
+    input.placeholder = data.extra?.placeholder || 'Cerca una scheda'
+    input.setAttribute('aria-label', input.placeholder)
     input.id = 'tabquery'
     rows.id = 'findRows'
     label.append(icon('search'), input)
     root.append(label, rows)
     function filter() {
       rows.replaceChildren()
+      // Ogni parola scritta deve comparire; la palette mostra al massimo 60 righe.
+      const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+      let shown = 0
       for (let item of data.items) {
-        if (
-          !(item.text + ' ' + item.url)
-            .toLowerCase()
-            .includes(input.value.trim().toLowerCase())
-        )
-          continue
+        const text = (item.text + ' ' + item.url).toLowerCase()
+        if (!words.every((w) => text.includes(w))) continue
+        if (palette && ++shown > 60) break
         let b = btn(item.text, item.icon, () => emit(item.id)),
           s = elem('span', '', item.text)
         s.append(elem('small', '', item.url || 'Aegis'))
@@ -415,7 +417,7 @@ function renderPanel(root, data, emit) {
         rows.append(b)
       }
       if (!rows.childElementCount)
-        rows.append(elem('div', 'empty', 'Nessuna scheda trovata'))
+        rows.append(elem('div', 'empty', palette ? 'Nessun risultato' : 'Nessuna scheda trovata'))
     }
     input.oninput = filter
     input.onkeydown = (e) => {

@@ -63,6 +63,7 @@ function panel(type, point) {
         p.zoom =
           (delta ? Math.max(50, Math.min(300, value + delta)) : 100) / 100
         send('zoom', String(p.zoom))
+        site.zoomChanged(p)
         snapshot()
       }),
     )
@@ -194,6 +195,8 @@ function mainMenu() {
     false,
     'Ctrl+Shift+N',
   )
+  m.item('search', 'Comandi…', commandPalette, false, 'Ctrl+K')
+  m.item('windows', 'Spazi di lavoro', () => spaces.menu())
   m.item('history', 'Cronologia', () => library('recent'), false, 'Ctrl+H')
   m.item('star', 'Preferiti', () => library('saved'), false, 'Ctrl+B')
   m.zoom(p)

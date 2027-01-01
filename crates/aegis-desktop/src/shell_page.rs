@@ -35,6 +35,7 @@ pub fn shell(mode: &str) -> String {
         .replace("__EXTRAS__", include_str!("extras.js"))
         .replace("__FEATURES__", include_str!("features.js"))
         .replace("__STUDIO__", include_str!("studio.js"))
+        .replace("__PRODUCTIVITY__", include_str!("productivity.js"))
         .replace(
             "__PASSWORDS__",
             concat!(

@@ -143,10 +143,14 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 - Tab preview on hover
 - Bookmarks bar, shown by default under the address bar: each site with its icon and a short name, folders and hover preview
 - Collapsed vertical tabs show only the site icons; right-click a tab for pin, close, duplicate, group, split view and more
+- Workspaces (for example Work, Study, Servers): each keeps its own tabs, switch with one click next to the tab list
+- Command palette (`Ctrl+K`): one search box for tabs, commands, workspaces, side panel sites, page tools, settings, bookmarks and history
+- Server shortcuts: add the open page to the side panel in one click (Proxmox, a mail panel…), and the password manager fills its login there too
 
 **Privacy**
 - Ad and tracker blocking: EasyList and EasyPrivacy through Brave's [adblock-rust](https://github.com/brave/adblock-rust), with path rules, exceptions and cosmetic filters
 - Per-site switch, private windows and site permissions
+- Per-site settings from the shield menu: JavaScript off, images off, muted by default and remembered zoom, listed in Settings with a reset button
 - Encrypted DNS with Cloudflare, Quad9, Google or your own server
 - Separate profiles, each with its own cookies, history, bookmarks and extensions
 - Crash reports stay on your PC
@@ -226,7 +230,9 @@ These versions use WebKit instead of WebView2. Every ✅ below was checked in th
 | Link drop on the screen edge opens a new window | ✅ | ✅ ⁸ | ✅ |
 | Tab preview on hover | ✅ | ✅ | ✅ |
 | Bookmarks, history, bookmark import | ✅ | ✅ | ✅ |
-| Password manager | ✅ | ✅ | ✅ |
+| Password manager, also in the side panel | ✅ | ✅ | ✅ |
+| Workspaces and command palette (`Ctrl+K`) | ✅ | ✅ | ✅ |
+| Per-site JavaScript, images, sound and zoom | ✅ | ✅ | ✅ |
 | Ad and tracker blocking, per-site switch | ✅ | ✅ ¹ | ✅ ¹ |
 | Private windows | ✅ | ✅ | ✅ |
 | On-device translation | ✅ | ✅ | ✅ |
@@ -265,7 +271,7 @@ On macOS use `Cmd` instead of `Ctrl`.
 | `Ctrl+L` | Address bar | `Ctrl+Shift+T` | Reopen closed tab |
 | `Ctrl+D` | Bookmark page | `Ctrl+Shift+A` | Search tabs |
 | `Ctrl+H` | History | `Ctrl+Tab` | Next tab |
-| `Ctrl+J` | Downloads | | |
+| `Ctrl+J` | Downloads | `Ctrl+K` | Command palette |
 
 ## 🛠️ Build from source
 

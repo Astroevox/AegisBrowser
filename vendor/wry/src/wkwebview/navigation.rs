@@ -46,6 +46,49 @@ pub(crate) fn did_finish_navigation(
   }
 }
 
+// Aegis: JavaScript acceso o spento per sito, scelto a ogni navigazione principale.
+thread_local! {
+  static SCRIPT_POLICY: std::cell::RefCell<Option<Box<dyn Fn(&str) -> bool>>> =
+    const { std::cell::RefCell::new(None) };
+}
+
+/// `allowed(indirizzo)` decide se la pagina principale può eseguire JavaScript.
+/// Gli script della vista (`evaluate_script`) restano sempre permessi.
+pub fn set_script_policy(allowed: impl Fn(&str) -> bool + 'static) {
+  SCRIPT_POLICY.with(|slot| *slot.borrow_mut() = Some(Box::new(allowed)));
+}
+
+// Navigation handler con le preferenze della pagina (macOS 10.15+).
+pub(crate) fn navigation_policy_preferences(
+  this: &WryNavigationDelegate,
+  webview: &WKWebView,
+  action: &WKNavigationAction,
+  preferences: &objc2_web_kit::WKWebpagePreferences,
+  handler: &block2::Block<
+    dyn Fn(WKNavigationActionPolicy, std::ptr::NonNull<objc2_web_kit::WKWebpagePreferences>),
+  >,
+) {
+  let policy = std::rc::Rc::new(std::cell::Cell::new(WKNavigationActionPolicy::Cancel));
+  let chosen = policy.clone();
+  let decide = block2::RcBlock::new(move |p: WKNavigationActionPolicy| chosen.set(p));
+  navigation_policy(this, webview, action, &decide);
+  unsafe {
+    let main = action.targetFrame().is_some_and(|frame| frame.isMainFrame());
+    if main && policy.get() == WKNavigationActionPolicy::Allow {
+      if let Some(url) = action.request().URL().and_then(|u| u.absoluteString()) {
+        let allowed = SCRIPT_POLICY.with(|slot| {
+          slot
+            .borrow()
+            .as_ref()
+            .map_or(true, |policy| policy(&url.to_string()))
+        });
+        preferences.setAllowsContentJavaScript(allowed);
+      }
+    }
+  }
+  (*handler).call((policy.get(), std::ptr::NonNull::from(preferences)));
+}
+
 // Navigation handler
 pub(crate) fn navigation_policy(
   this: &WryNavigationDelegate,

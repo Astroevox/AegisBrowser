@@ -152,6 +152,43 @@ pub fn filter_requests(
     }
 }
 
+/// Ricarica senza cache: le risorse già in memoria passano di nuovo dal filtro.
+pub fn hard_reload(view: &WebView) -> Result<()> {
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    // SAFETY: chiamata sul thread del controllo, che possiede il gestore.
+    unsafe {
+        view.webview().CallDevToolsProtocolMethod(
+            &HSTRING::from("Page.reload"),
+            &HSTRING::from(r#"{"ignoreCache":true}"#),
+            &done,
+        )
+    }
+}
+
+/// JavaScript acceso o spento per ogni navigazione principale, secondo
+/// `enabled(indirizzo)`. Il cambio vale per il documento che sta arrivando.
+pub fn script_policy(view: &WebView, enabled: impl Fn(&str) -> bool + 'static) -> Result<()> {
+    let handler = NavigationStartingEventHandler::create(Box::new(move |webview, args| {
+        if let (Some(webview), Some(args)) = (webview, args) {
+            // SAFETY: vista e argomento valgono per la durata di questa chiamata.
+            unsafe {
+                let uri = text(|p| args.Uri(p))?;
+                let settings = webview.Settings()?;
+                let want = enabled(&uri);
+                let mut now = windows::core::BOOL::default();
+                settings.IsScriptEnabled(&mut now)?;
+                if now.as_bool() != want {
+                    settings.SetIsScriptEnabled(want)?;
+                }
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: il controllo possiede il gestore sul proprio thread.
+    unsafe { view.webview().add_NavigationStarting(&handler, &mut token) }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownloadState {
     Running,

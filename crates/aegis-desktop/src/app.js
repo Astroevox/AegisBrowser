@@ -148,6 +148,17 @@ renderStyles()
 initExtras()
 studio.init()
 features.init()
+spaces.init()
+site.render()
+site.sync()
+$('#sideAddCurrent').onclick = () => {
+  const p = current()
+  const url = web(p?.url)
+  if (!url) return alert('Apri prima il sito nella scheda.')
+  const name = (studio.shortName({ title: tabTitle(p), url }) || hostOf(url)).slice(0, 30)
+  if (!studio.addSide(name, new URL(url).origin + '/'))
+    alert('Il sito è già nel pannello, oppure ce ne sono già 20.')
+}
 send('styles', String(styleMask))
 function engineStatus(active, selected, failed) {
   $('#compactFlag').checked = selected

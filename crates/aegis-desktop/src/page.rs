@@ -13,6 +13,8 @@ pub fn protect(view: &WebView, proxy: &EventLoopProxy<Msg>, blocker: &Blocker) {
     let _ = runtime::filter_requests(view, move |request, page, kind| {
         rules.blocks(request, page, kind)
     });
+    let scripts = blocker.clone();
+    let _ = runtime::script_policy(view, move |url| scripts.script_allowed(url));
     let _ = runtime::on_process_failed(view, |failure| crash::engine(&failure));
     let report = proxy.clone();
     let offer = proxy.clone();
@@ -25,6 +27,11 @@ pub fn protect(view: &WebView, proxy: &EventLoopProxy<Msg>, blocker: &Blocker) {
             let _ = offer.send_event(Msg::DownloadOffer(starting));
         },
     );
+}
+
+/// Spegne o riaccende l'audio della pagina, anche per i video che arrivano dopo.
+pub fn mute_script(on: bool) -> String {
+    format!("{}({on})", include_str!("site_mute.js"))
 }
 
 pub fn new_page(

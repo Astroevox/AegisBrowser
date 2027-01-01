@@ -8,6 +8,7 @@
 <body>
 <header>
 <button id="tabSearch" aria-haspopup="dialog" title="Cerca schede" data-icon="down"></button>
+<button id="spaceButton" aria-haspopup="menu" data-icon="windows" hidden><span></span></button>
 <div id="tabs" role="tablist" aria-label="Schede aperte"></div>
 <button id="railToggle" title="Allarga o stringi le schede" data-icon="right"></button>
 <button id="newTab" title="Nuova scheda" data-icon="plus"></button>
@@ -254,6 +255,9 @@
 <label><span>Larghezza<small>Trascina il bordo sinistro del pannello per allargarlo o stringerlo. Doppio clic sul bordo: larghezza normale.</small></span><button type="button" class="outline" id="sideReset">Ripristina predefiniti</button></label>
 <div class="group sideGroup" id="sideSites" aria-label="Siti del pannello laterale"></div>
 <div class="group sideGroup"><div id="sideNew"><span>Aggiungi un sito<small id="sideNewHelp" role="alert">Si apre nel pannello accanto alla pagina.</small></span><span><input id="sideNewName" placeholder="Nome" maxlength="30" aria-label="Nome del sito" autocomplete="off" spellcheck="false"><input id="sideNewUrl" type="url" placeholder="https://…" aria-label="Indirizzo del sito" autocomplete="off" spellcheck="false"><button type="button" class="outline" id="sideNewAdd">Aggiungi</button></span></div></div>
+<div class="group sideGroup"><label><span>Pagina aperta<small>Aggiunge al pannello il sito della scheda attiva, per esempio il pannello di un server.</small></span><button type="button" class="outline" id="sideAddCurrent">Aggiungi la pagina aperta</button></label></div>
+<h3>Impostazioni dei siti</h3>
+<div class="group" id="siteList" aria-label="Siti con impostazioni proprie"></div>
 <h3>Preferiti e password</h3>
 <label>Preferiti da altri browser<button type="button" class="outline" id="importSettingsBookmarks">Importa</button></label>
 <label><span>Salva e compila le password<small>Aegis chiede prima di salvare e compila solo quando scegli tu. L’archivio è cifrato su questo PC.</small></span><input type="checkbox" id="autofillFlag"></label>
@@ -300,6 +304,15 @@
 <p id="updateText" role="status"></p>
 <progress id="updateProgress" aria-label="Aggiornamento di AegisBrowser" max="100" hidden></progress>
 <footer><button type="button" class="outline" id="updateLater">Più tardi</button><button type="button" class="primary" id="updateOpen">Scarica</button></footer>
+</dialog>
+<dialog id="spaceDialog" aria-labelledby="spaceTitle">
+<form id="spaceForm" autocomplete="off">
+<h2 id="spaceTitle">Nuovo spazio di lavoro</h2>
+<label>Nome<input id="spaceName" maxlength="24" placeholder="Lavoro, Studio, Server…"></label>
+<label>Porta le schede aperte<input type="checkbox" id="spaceKeep"></label>
+<p id="spaceHelp" role="alert"></p>
+<footer><button type="button" class="outline" id="spaceCancel">Annulla</button><button class="primary">Crea e apri</button></footer>
+</form>
 </dialog>
 <dialog id="groupDialog" aria-labelledby="groupTitle">
 <form id="groupForm" autocomplete="off">
@@ -362,6 +375,7 @@ __ADDONS__
 __EXTRAS__
 __FEATURES__
 __STUDIO__
+__PRODUCTIVITY__
 __PASSWORDS__
 __READER_STYLE__
 __READER__

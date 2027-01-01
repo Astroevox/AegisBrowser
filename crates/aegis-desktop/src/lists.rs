@@ -56,6 +56,70 @@ impl Choice {
     }
 }
 
+/// Impostazioni per sito scelte dalla barra: `{"js": [host, …], "images": [host, …]}`
+/// elenca i siti dove JavaScript o le immagini sono spenti. Vale anche per i sottodomini.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct SitePrefs {
+    pub no_js: HashSet<String>,
+    pub no_images: HashSet<String>,
+}
+
+impl SitePrefs {
+    pub fn parse(raw: &str) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            #[serde(default)]
+            js: Vec<String>,
+            #[serde(default)]
+            images: Vec<String>,
+        }
+        let raw: Raw = serde_json::from_str(raw).ok()?;
+        let hosts = |list: Vec<String>| {
+            list.into_iter()
+                .take(500)
+                .map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase())
+                .filter(|h| {
+                    !h.is_empty()
+                        && h.len() <= 253
+                        && h.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+                })
+                .collect()
+        };
+        Some(Self {
+            no_js: hosts(raw.js),
+            no_images: hosts(raw.images),
+        })
+    }
+
+    /// Vero se `host`, o un suo dominio superiore, è nell'elenco.
+    pub fn listed(list: &HashSet<String>, host: &str) -> bool {
+        if list.is_empty() {
+            return false;
+        }
+        let mut name = host.trim_end_matches('.');
+        loop {
+            if list.contains(name) {
+                return true;
+            }
+            match name.split_once('.') {
+                Some((_, rest)) if rest.contains('.') => name = rest,
+                _ => return false,
+            }
+        }
+    }
+
+    pub fn script_allowed(&self, host: &str) -> bool {
+        !Self::listed(&self.no_js, host)
+    }
+
+    /// Solo su Windows: con WebKit le immagini si bloccano con le regole del motore.
+    #[allow(dead_code)]
+    pub fn images_allowed(&self, host: &str) -> bool {
+        !Self::listed(&self.no_images, host)
+    }
+}
+
 /// Lista interna più quella facoltativa dell'utente, `blocklist.txt` nel profilo.
 pub fn domains(profile: &Path) -> HashSet<String> {
     let mut domains: HashSet<String> = parse(include_str!("blocklist.txt")).collect();
@@ -155,6 +219,23 @@ mod tests {
         // Con le liste spente non si scarica nulla: il file mancante resta mancante.
         refresh(temp.path(), || true);
         assert_eq!(texts(temp.path()).len(), 1);
+    }
+
+    #[test]
+    fn site_prefs_cover_subdomains_only() {
+        let prefs =
+            SitePrefs::parse(r#"{"js":["Example.com."," bad host","x/y"],"images":["img.test"]}"#)
+                .unwrap();
+        assert_eq!(prefs.no_js.len(), 1);
+        assert!(!prefs.script_allowed("example.com"));
+        assert!(!prefs.script_allowed("www.example.com"));
+        assert!(!prefs.script_allowed("a.b.example.com"));
+        assert!(prefs.script_allowed("notexample.com"));
+        assert!(prefs.script_allowed("com"));
+        assert!(!prefs.images_allowed("img.test"));
+        assert!(prefs.images_allowed("example.com"));
+        assert_eq!(SitePrefs::parse("{}"), Some(SitePrefs::default()));
+        assert!(SitePrefs::parse("[").is_none());
     }
 
     #[test]

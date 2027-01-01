@@ -53,6 +53,17 @@ mod compiled {
     }
 }
 
+/// `allowed(indirizzo)` decide se la pagina principale può eseguire JavaScript.
+/// Gli script della vista restano sempre permessi.
+pub fn set_script_policy(allowed: impl Fn(&str) -> bool + 'static) {
+    #[cfg(target_os = "linux")]
+    system::set_script_policy(allowed);
+    #[cfg(target_os = "macos")]
+    wry::set_script_policy(allowed);
+    #[cfg(windows)]
+    drop(allowed);
+}
+
 /// Letto solo dalla diagnostica della CI.
 #[cfg_attr(not(feature = "qa"), allow(dead_code))]
 pub fn blocking() -> bool {
@@ -90,6 +101,7 @@ mod system {
         static FIXED: RefCell<Option<gtk::Fixed>> = const { RefCell::new(None) };
         static VIEWS: RefCell<Vec<webkit2gtk::UserContentManager>> = const { RefCell::new(Vec::new()) };
         static FILTER: RefCell<*mut ffi::WebKitUserContentFilter> = const { RefCell::new(ptr::null_mut()) };
+        static SCRIPTS: RefCell<Option<Box<dyn Fn(&str) -> bool>>> = const { RefCell::new(None) };
         /// Download in corso per percorso finale: servono per annullarli.
         static DOWNLOADS: RefCell<std::collections::HashMap<PathBuf, webkit2gtk::Download>> = RefCell::default();
     }
@@ -140,6 +152,20 @@ mod system {
             decision.download();
             true
         });
+        // JavaScript per sito: la scelta parte prima che arrivi il documento nuovo.
+        view.webview().connect_load_changed(|webview, event| {
+            use webkit2gtk::{LoadEvent, SettingsExt};
+            if !matches!(event, LoadEvent::Started | LoadEvent::Redirected) {
+                return;
+            }
+            let Some(uri) = webview.uri() else { return };
+            let allowed = SCRIPTS.with(|slot| slot.borrow().as_ref().is_none_or(|f| f(&uri)));
+            if let Some(settings) = webkit2gtk::WebViewExt::settings(webview)
+                && settings.enables_javascript_markup() != allowed
+            {
+                settings.set_enable_javascript_markup(allowed);
+            }
+        });
         if COMPACT.load(Ordering::Relaxed) {
             use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt};
             if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
@@ -147,6 +173,10 @@ mod system {
             }
         }
         Ok(view)
+    }
+
+    pub fn set_script_policy(allowed: impl Fn(&str) -> bool + 'static) {
+        SCRIPTS.with(|slot| *slot.borrow_mut() = Some(Box::new(allowed)));
     }
 
     /// Annulla un download in corso. Falso se WebKit non lo conosce più.

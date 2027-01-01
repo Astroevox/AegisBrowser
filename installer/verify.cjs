@@ -40,6 +40,7 @@ for (let f of [
   'extras',
   'features',
   'studio',
+  'productivity',
   'passwords',
   'reader',
   'app',

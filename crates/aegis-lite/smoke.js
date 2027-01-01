@@ -256,6 +256,92 @@
       studio.speaking = spoke
 
     }
+
+    // Produttività: stesso codice su Windows, Linux e macOS.
+    dismiss()
+    commandPalette()
+    await wait(3000)
+    check('palette comandi', menuActive?.type === 'search')
+    dismiss()
+    await wait(1000)
+    if (!document.body.classList.contains('os-windows')) {
+      // Impostazioni per sito, provate su una pagina vera.
+      const W = 'https://en.wikipedia.org/wiki/Italy'
+      const state = `(()=>({cls:(document.documentElement.className.match(/client-(no)?js/)||[''])[0],
+        img:[...document.images].filter(i=>i.complete&&i.naturalWidth>0&&!i.currentSrc.startsWith('data:')).length,
+        width:innerWidth}))()`
+      const loaded = async (test) => {
+        let last = null
+        for (let i = 0; i < 8; i++) {
+          await wait(4000)
+          last = await probe(state)
+          if (test(last)) break
+        }
+        return last
+      }
+      go(W)
+      await wait(8000)
+      const normal = await loaded((x) => x.cls === 'client-js' && x.img > 0)
+      say({ normal })
+      check('pagina con JavaScript e immagini', normal.cls === 'client-js' && normal.img > 0)
+      site.set(W, 'js', false)
+      site.set(W, 'images', false)
+      // Le regole delle immagini si ricompilano: si ricarica finché valgono.
+      let off = null
+      for (let i = 0; i < 6; i++) {
+        send('reload', 'hard')
+        off = await loaded((x) => x.cls === 'client-nojs' && x.img === 0)
+        if (off.cls === 'client-nojs' && off.img === 0) break
+      }
+      say({ off })
+      check('JavaScript spento per il sito', off.cls === 'client-nojs')
+      check('immagini spente per il sito', off.img === 0)
+      // Zoom ricordato su un'altra pagina dello stesso sito.
+      current().zoom = 1.5
+      send('zoom', '1.5')
+      site.zoomChanged(current())
+      go('https://en.wikipedia.org/wiki/Rome')
+      await wait(8000)
+      const zoomed = await loaded((x) => normal.width / x.width > 1.4)
+      say({ zoomed, before: normal.width })
+      check('zoom ricordato per il sito', normal.width / zoomed.width > 1.4 && current().zoom === 1.5)
+      site.set(W, 'js', undefined)
+      site.set(W, 'images', undefined)
+      site.set(W, 'zoom', undefined)
+      send('reload', 'hard')
+      let back = null
+      for (let i = 0; i < 6; i++) {
+        back = await loaded((x) => x.cls === 'client-js' && x.img > 0)
+        if (back.cls === 'client-js' && back.img > 0) break
+        send('reload', 'hard')
+      }
+      say({ back })
+      check('impostazioni del sito tolte', back.cls === 'client-js' && back.img > 0)
+      site.set(W, 'mute', true)
+      post('siteMute', current().id, 'on')
+      await wait(1500)
+      const muted = await probe(`(()=>{const a=new Audio();a.play().catch(()=>{});
+        const v=document.createElement('video');document.body.append(v);
+        return [a.muted,[...document.querySelectorAll('video')].every(x=>x.muted)]})()`)
+      post('siteMute', current().id, 'off')
+      await wait(1500)
+      const unmuted = await probe(`[...document.querySelectorAll('video')].some(x=>x.muted)`)
+      site.set(W, 'mute', undefined)
+      say({ muted, unmuted })
+      check('audio spento per il sito', muted[0] === true && muted[1] === true && unmuted === false)
+    }
+    // Spazi di lavoro: le schede restano nel loro spazio.
+    if (spaces.names().includes('Prova')) spaces.remove('Prova')
+    const tabsBefore = pages.map((p) => tabUrl(p)).filter(Boolean).length
+    spaces.create('Prova')
+    spaces.open('Prova')
+    await wait(3000)
+    check('spazio nuovo vuoto', spaces.active() === 'Prova' && pages.length === 1 && !pages[0].url)
+    spaces.open(spaces.names()[0])
+    await wait(3000)
+    check('schede dello spazio ritrovate', pages.map((p) => tabUrl(p)).filter(Boolean).length === tabsBefore)
+    spaces.remove('Prova')
+    check('spazio eliminato', !spaces.names().includes('Prova'))
   } catch (error) {
     check('errore: ' + error, false)
   }

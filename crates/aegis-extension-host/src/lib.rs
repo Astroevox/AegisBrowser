@@ -207,6 +207,7 @@ fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'static str
         0x44 => "d",
         0x48 => "h",
         0x4a => "j",
+        0x4b => "k",
         0x31..=0x39 => ["1", "2", "3", "4", "5", "6", "7", "8", "9"][(key - 0x31) as usize],
         _ => return None,
     };
@@ -317,6 +318,7 @@ mod tests {
         assert_eq!(shortcut(0x54, true, false, false), Some("t"));
         assert_eq!(shortcut(0x09, true, true, false), Some("tab"));
         assert_eq!(shortcut(0x39, true, false, false), Some("9"));
+        assert_eq!(shortcut(0x4b, true, false, false), Some("k"));
         assert_eq!(shortcut(0x54, false, false, false), None);
         assert_eq!(shortcut(0x54, true, false, true), None);
         assert_eq!(shortcut(0x57, true, true, false), None);

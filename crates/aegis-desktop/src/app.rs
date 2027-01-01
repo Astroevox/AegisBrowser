@@ -303,6 +303,7 @@ impl App {
             Msg::Passwords(event) => {
                 let host = crate::passwords::Host {
                     views: &self.views,
+                    side: self.side.as_ref().map(|(_, view)| view),
                     current: self.current,
                     scale: self.win.scale_factor(),
                     proxy: &self.proxy,

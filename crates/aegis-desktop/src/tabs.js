@@ -468,6 +468,7 @@ function update(n, k, v) {
     if (readingEnabled(p)) applyReading(p)
     remember(p)
     studio.visited(p)
+    site.visited(p)
   }
   if (k === 'title' && p.visited && $('#historyFlag').checked) {
     let found = recent.find((x) => x.url === p.url)
@@ -556,6 +557,7 @@ function shortcut(key, shift) {
     j: () => library('downloads'),
   }[key]
   if (shift && key === 'a') f = searchTabs
+  if (key === 'k') f = commandPalette
   if (/^[1-9]$/.test(key))
     f = () => {
       let p = key === '9' ? pages.at(-1) : pages[Number(key) - 1]

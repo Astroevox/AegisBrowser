@@ -3,7 +3,7 @@
 //! Si leggono solo le forme che i content blocker rendono con esattezza: domini
 //! di terze parti e selettori CSS semplici. Il resto si ignora: interpretarlo a
 //! metà bloccherebbe più di quanto chiede la lista.
-use crate::lists::{self, Choice};
+use crate::lists::{self, Choice, SitePrefs};
 use std::{
     collections::{BTreeMap, HashSet},
     path::Path,
@@ -27,12 +27,15 @@ pub struct Plain {
     pub hide: Vec<Hide>,
     /// Siti in cui le liste spengono i selettori generici (`$generichide`).
     pub specific_only: Vec<String>,
+    /// Siti con le immagini spente: valgono anche con il blocco spento.
+    pub no_images: Vec<String>,
 }
 
 #[derive(Clone)]
 pub struct Blocker {
     domains: Arc<HashSet<String>>,
     choice: Arc<Mutex<Choice>>,
+    sites: Arc<Mutex<SitePrefs>>,
 }
 
 fn sorted(names: HashSet<String>) -> Vec<String> {
@@ -194,6 +197,7 @@ impl Blocker {
         Self {
             domains: Arc::new(lists::domains(profile)),
             choice: Arc::default(),
+            sites: Arc::default(),
         }
     }
 
@@ -210,12 +214,40 @@ impl Blocker {
         }
     }
 
-    /// `None` se il blocco è spento.
+    /// Vero se cambia qualcosa: le regole vanno ricompilate solo per le immagini.
+    pub fn configure_sites(&self, raw: &str) -> bool {
+        let Some(new) = SitePrefs::parse(raw) else {
+            return false;
+        };
+        let Ok(mut sites) = self.sites.lock() else {
+            return false;
+        };
+        let images = sites.no_images != new.no_images;
+        *sites = new;
+        images
+    }
+
+    /// Vero se la pagina all'indirizzo `url` può eseguire JavaScript.
+    pub fn script_allowed(&self, url: &str) -> bool {
+        let Some(host) = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| h.to_owned()))
+        else {
+            return true;
+        };
+        self.sites.lock().map_or(true, |s| s.script_allowed(&host))
+    }
+
+    /// `None` se il blocco è spento e nessun sito ha le immagini spente.
     pub fn plain(&self, profile: &Path) -> Option<Plain> {
+        let no_images = sorted(self.sites.lock().ok()?.no_images.clone());
         let (lists_off, off_sites) = {
             let choice = self.choice.lock().ok()?;
             if choice.off {
-                return None;
+                return (!no_images.is_empty()).then(|| Plain {
+                    no_images,
+                    ..Plain::default()
+                });
             }
             (choice.lists_off, choice.allowed_sites.clone())
         };
@@ -234,6 +266,7 @@ impl Blocker {
             off_sites: sorted(off_sites),
             hide,
             specific_only: sorted(specific_only),
+            no_images,
         })
     }
 }
@@ -293,5 +326,14 @@ mod tests {
         assert_eq!(plain.off_sites, ["example.org"]);
         blocker.configure(r#"{"on":false,"off":[]}"#);
         assert!(blocker.plain(temp.path()).is_none());
+        // Le immagini spente per sito restano anche senza blocco.
+        assert!(blocker.configure_sites(r#"{"js":["a.test"],"images":["img.test"]}"#));
+        assert!(!blocker.script_allowed("https://www.a.test/x"));
+        assert!(blocker.script_allowed("aegis://localhost/"));
+        assert!(!blocker.configure_sites(r#"{"js":[],"images":["img.test"]}"#));
+        let plain = blocker.plain(temp.path()).unwrap();
+        assert!(plain.builtin.is_empty());
+        assert_eq!(plain.no_images, ["img.test"]);
+        assert!(blocker.script_allowed("https://a.test/"));
     }
 }

@@ -351,8 +351,10 @@ const studio = (() => {
     if (!site) name = 'Note'
     sideApp = name
     $('#side').hidden = false
-    for (const b of $('#sideApps').children)
+    for (const b of $('#sideApps').children) {
       b.setAttribute('aria-pressed', String(b.dataset.app === name))
+      if (b.dataset.app === name) b.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
     $('#notes').hidden = name !== 'Note'
     sendLayout()
     if (site) send('sideZoom', site.zoom)
@@ -361,6 +363,12 @@ const studio = (() => {
   function drawSideApps() {
     const box = $('#sideApps')
     box.replaceChildren()
+    // La rotellina verticale fa scorrere la striscia in orizzontale.
+    box.onwheel = (e) => {
+      if (!e.deltaY || box.scrollWidth <= box.clientWidth) return
+      e.preventDefault()
+      box.scrollLeft += e.deltaY
+    }
     for (const name of ['Note', ...sideSites().map((x) => x.name)]) {
       const b = elem('button', '', name)
       b.type = 'button'
@@ -495,6 +503,7 @@ const studio = (() => {
     })
     m.item('hide', blocked.page + ' bloccati su questa pagina', () => {}, true)
     if (shield.on) m.item('globe', shieldLabel(), toggleSiteShield, !current().url)
+    m.item('settings', 'Impostazioni del sito…', () => site.menu(), !current().url)
     m.item('settings', 'Pannello privacy', () => library('privacy'))
     m.show()
   }
@@ -824,6 +833,16 @@ const studio = (() => {
       renderImporter()
     },
     sideFailed: closeSide,
+    openSide,
+    sideSites,
+    // Aggiunge un sito al pannello; falso se il nome c'è già o la lista è piena.
+    addSide(name, url) {
+      const list = sideSites()
+      if (!/^https:\/\//i.test(url) || list.length >= 20) return false
+      if (list.some((x) => x.name.toLowerCase() === name.toLowerCase() || x.url === url)) return false
+      saveSideSites([...list, { name: name.slice(0, 30), url, zoom: 'auto' }])
+      return true
+    },
     // Un sito (non le note) è visibile nel pannello: è una vista sopra la barra.
     sideShown: () => sideApp !== null && sideApp !== 'Note' && !cover,
     inSplit: (key) => !!split?.includes(key),

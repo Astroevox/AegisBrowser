@@ -60,6 +60,7 @@ use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder}
 const SIDE: u64 = 900_000_000;
 const IDLE: &str = include_str!("../../aegis-desktop/src/idle.js");
 const SPEAK: &str = include_str!("../../aegis-desktop/src/speak.js");
+const SITE_MUTE: &str = include_str!("../../aegis-desktop/src/site_mute.js");
 
 pub(crate) enum Msg {
     Command(String),
@@ -300,6 +301,7 @@ impl App {
                             | "h"
                             | "b"
                             | "j"
+                            | "k"
                             | "r"
                             | "a"
                             | "tab"
@@ -733,6 +735,16 @@ impl App {
                     self.rebuild_rules();
                 }
             }
+            "sitePrefs" => {
+                if self.blocker.configure_sites(&value) {
+                    self.rebuild_rules();
+                }
+            }
+            "siteMute" => {
+                if let Some(view) = view {
+                    let _ = view.evaluate_script(&format!("{}({})", SITE_MUTE, value == "on"));
+                }
+            }
             "panel" => {
                 let side = self.side.is_some() && self.insets.right > 0. && !self.insets.cover;
                 if self.current == id && (self.views.contains_key(&id) || side) {
@@ -843,6 +855,7 @@ impl App {
             "passwords" => {
                 let host = passwords::Host {
                     views: &self.views,
+                    side: self.side.as_ref().map(|(_, view)| view),
                     current: self.current,
                     scale: self.win.scale_factor(),
                     proxy: &self.proxy,
@@ -1007,6 +1020,7 @@ impl App {
             Msg::Passwords(event) => {
                 let host = passwords::Host {
                     views: &self.views,
+                    side: self.side.as_ref().map(|(_, view)| view),
                     current: self.current,
                     scale: self.win.scale_factor(),
                     proxy: &self.proxy,
@@ -1109,6 +1123,8 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         });
     let ui = platform::attach(ui, &win)?;
     let blocker = Blocker::load(&dir);
+    let scripts = blocker.clone();
+    platform::set_script_policy(move |url| scripts.script_allowed(url));
     Ok(App {
         win,
         proxy,
