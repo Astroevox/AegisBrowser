@@ -857,7 +857,11 @@ impl App {
                 if let Ok(mask) = value.parse::<u16>() {
                     self.style_mask = mask;
                     let change = extensions::apply(mask);
+                    let sheet = extensions::page_styles();
                     for view in self.views.values() {
+                        if mask != 0 {
+                            let _ = view.evaluate_script(&sheet);
+                        }
                         let _ = view.evaluate_script(&change);
                     }
                 }
@@ -1076,8 +1080,12 @@ impl App {
             Msg::SideLoaded => self.side_refit(),
             Msg::Loaded(source) => {
                 if let Some(view) = self.views.get(&source) {
-                    let _ = view.evaluate_script(&extensions::page_styles());
-                    let _ = view.evaluate_script(&extensions::apply(self.style_mask));
+                    // Con gli stili spenti il foglio non serve: aggiungerlo a ogni
+                    // pagina costerebbe un ricalcolo completo dello stile.
+                    if self.style_mask != 0 {
+                        let _ = view.evaluate_script(&extensions::page_styles());
+                        let _ = view.evaluate_script(&extensions::apply(self.style_mask));
+                    }
                     translation::detect(view, self.proxy.clone(), source);
                 }
             }

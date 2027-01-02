@@ -370,6 +370,26 @@
       )
     }
 
+    // Contenuti protetti: WebKitGTK non ha Widevine, quindi su Linux Spotify mostra
+    // l'avviso con un altro browser; su macOS (FairPlay) nessun avviso.
+    if (!document.body.classList.contains('os-windows')) {
+      let drm = null
+      const blocked = drmBlocked
+      drmBlocked = (...args) => {
+        drm = args
+        blocked(...args)
+      }
+      go('https://open.spotify.com/')
+      await until(() => drm, 25)
+      drmBlocked = blocked
+      const shown = $('#notice').hidden ? null : $('#noticeText').textContent
+      say({ drm, shown })
+      if (document.body.classList.contains('os-linux'))
+        check('avviso contenuti protetti', !!drm && /Widevine/.test(shown || ''))
+      else check('nessun avviso falso sui contenuti protetti', !drm)
+      drmClosed()
+    }
+
     // Privacy: banner dei cookie, impronta digitale, dati cancellati alla chiusura.
     if (!document.body.classList.contains('os-windows')) {
       const E = 'https://example.org/'

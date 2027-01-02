@@ -243,6 +243,7 @@ These versions use WebKit instead of WebView2. Every ✅ below was checked in th
 | Fingerprinting protection, per-site exclusion | ✅ | ✅ | ✅ |
 | Clear site data when its last tab closes | ✅ | ✅ | ✅ |
 | Private windows | ✅ | ✅ | ✅ |
+| Protected content (Spotify, Netflix, Prime Video…) | ✅ | — ⁹ | ✅ ¹⁰ |
 | On-device translation | ✅ | ✅ | ✅ |
 | Page styles and on-demand tools | ✅ | ✅ | ✅ |
 | Reading mode | ✅ | ✅ | ✅ |
@@ -257,7 +258,7 @@ These versions use WebKit instead of WebView2. Every ✅ below was checked in th
 | Encrypted DNS (DoH) | ✅ | — ⁷ | — ⁷ |
 | Site permissions page, tab session import, profiles, crash reports | ✅ | — | — |
 
-1. WebKit content filters with the same lists, limited to domain rules and simple cosmetic filters. They are compiled on the first run and reused afterwards.
+1. WebKit content filters with the same lists, limited to domain rules and simple cosmetic filters. They are compiled on the first run and reused afterwards. Generic hiding rules tied to a class or id (most of EasyList and of the cookie list) are sent to a page only for the names it contains, as on Windows, instead of a stylesheet of almost 30,000 selectors in every page.
 2. WebKitGTK has no speech engine.
 3. macOS saves the file itself: progress is read from the file size and the download cannot be stopped from Aegis.
 4. macOS manages the GPU on its own.
@@ -265,6 +266,18 @@ These versions use WebKit instead of WebView2. Every ✅ below was checked in th
 6. WebKit content filters do not report what they block.
 7. WebKit has no API to change the DNS resolver; use the one of your system.
 8. X11 only. Wayland does not tell apps where the pointer is, so on Wayland sessions the drop does nothing; dropping on the tab bar still works.
+9. WebKitGTK has no Widevine, the DRM these services require. Aegis recognises the site and offers to open it in a browser installed on your PC that plays it (Brave, Chrome, Edge, Chromium, Vivaldi or Firefox, Flatpak included).
+10. WebKit uses Apple's FairPlay, like Safari. Tested only up to the DRM check: playback needs an account.
+
+### What each system is missing
+
+Compared with the other two, from the table above:
+
+- **Windows**: nothing; it has every feature.
+- **Linux**: read aloud, multi-connection downloads, protected content (DRM) inside Aegis, Chrome Web Store extensions, the blocked-request counter, encrypted DNS, the site permissions page, tab session import, profiles and crash reports.
+- **macOS**: cancelling a running download, multi-connection downloads, light mode, Chrome Web Store extensions, the blocked-request counter, encrypted DNS, the site permissions page, tab session import, profiles and crash reports.
+
+On macOS the only features that exist on Windows and Linux but not on Mac are cancelling a running download and light mode; everything else macOS lacks is also missing on Linux.
 
 Other differences: saved secrets use a key file in your user folder, weaker than Windows DPAPI, and each launch starts a new window process.
 
