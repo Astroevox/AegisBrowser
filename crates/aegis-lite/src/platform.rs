@@ -303,6 +303,9 @@ mod system {
         });
     }
 
+    /// Chi riceve il PNG finito, o `None` se la cattura non riesce.
+    type Shot = Box<dyn FnOnce(Option<Vec<u8>>)>;
+
     /// Stato della cattura a pezzi.
     struct Stitch {
         web: webkit2gtk::WebView,
@@ -314,10 +317,10 @@ mod system {
         /// Pixel dell'immagine per pixel CSS, letto dal primo pezzo.
         scale: f64,
         target: Option<gtk::cairo::ImageSurface>,
-        done: Option<Box<dyn FnOnce(Option<Vec<u8>>)>>,
+        done: Option<Shot>,
     }
 
-    fn stitch(web: webkit2gtk::WebView, max_height: u32, done: Box<dyn FnOnce(Option<Vec<u8>>)>) {
+    fn stitch(web: webkit2gtk::WebView, max_height: u32, done: Shot) {
         let measure = web.clone();
         page_json(
             &measure,
