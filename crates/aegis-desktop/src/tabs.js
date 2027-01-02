@@ -262,6 +262,7 @@ function select(n) {
   if (previous && !previous.url && !previous.library && !previous.loading)
     previous.draft = q.value
   id = n
+  drmClosed(n)
   clearIdle(p)
   p.paused = false
   if (previous && previous !== p) scheduleIdle(previous)
@@ -453,6 +454,7 @@ function update(n, k, v) {
     )
       p.title = new URL(v).hostname
     delete p.titleBeforeNavigation
+    if (n === drmTab && p.url && hostOf(v) !== hostOf(p.url)) drmClosed()
   }
   p[k] = v
   if (k === 'title') p.titleFresh = p.loading

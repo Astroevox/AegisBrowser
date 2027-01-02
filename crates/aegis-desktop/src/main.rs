@@ -12,6 +12,7 @@ mod crash;
 mod crx;
 mod doh;
 mod downloads;
+mod drm;
 mod engine;
 mod extensions;
 mod features;
@@ -74,6 +75,8 @@ pub(crate) enum Msg {
     StoreChanged(u64),
     /// Filtri estetici: la scheda li chiede, con le classi e gli id che contiene.
     Cosmetic(u64, Option<String>),
+    /// La pagina chiede contenuti protetti che il motore non riproduce.
+    Drm(u64, String),
     StoreOffer(u64, String),
     ClosePopup(u64, u64),
     ContextPoint(u64, u16, u16),

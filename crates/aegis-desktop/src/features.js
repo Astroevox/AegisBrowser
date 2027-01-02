@@ -205,5 +205,7 @@ const features = (() => {
     dns,
     profiles,
     noticeHeight: () => ($('#notice').hidden ? 0 : NOTICE),
+    notice,
+    closeNotice,
   }
 })()

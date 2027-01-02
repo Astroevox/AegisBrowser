@@ -5,10 +5,14 @@
 //! metà bloccherebbe più di quanto chiede la lista.
 use crate::lists::{self, Choice, SitePrefs};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock},
 };
+
+/// Nomi ricevuti dalla pagina in una richiesta, come su Windows.
+const MAX_NAMES: usize = 2000;
+const MAX_MESSAGE: usize = 256 * 1024;
 
 /// Un selettore da nascondere. Senza `sites` vale ovunque, tranne in `except`.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,6 +35,111 @@ pub struct Plain {
     pub no_images: Vec<String>,
 }
 
+/// Selettori generici legati a una classe o a un id. Non vanno nel foglio che
+/// WebKit applica a ogni documento: decine di migliaia di selettori rallentano
+/// ogni ricalcolo dello stile. La pagina manda le classi e gli id che contiene
+/// e riceve solo i selettori che possono riguardarla, come fa Brave.
+#[derive(Default)]
+pub struct Generic {
+    rules: Vec<(String, Vec<String>)>,
+    /// "c" + classe o "i" + id → posizioni in `rules`.
+    by_name: HashMap<String, Vec<u32>>,
+    /// Siti senza regole generiche: blocco spento o `$generichide`.
+    quiet: Vec<String>,
+    active: bool,
+}
+
+/// Vero se `host` è `domain` o un suo sottodominio.
+fn covers(domain: &str, host: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|rest| rest.ends_with('.'))
+}
+
+/// La prima classe o il primo id fuori da parentesi, attributi e virgolette:
+/// senza quel nome nel documento il selettore non trova nulla. `None` se non
+/// c'è o se il selettore è troppo complesso per dirlo con certezza.
+fn key(selector: &str) -> Option<String> {
+    if selector.contains(['\\', ',']) {
+        return None;
+    }
+    let bytes = selector.as_bytes();
+    let (mut depth, mut quote) = (0u32, None::<u8>);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match (quote, b) {
+            (Some(q), _) if b == q => quote = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => quote = Some(b),
+            (None, b'[' | b'(') => depth += 1,
+            (None, b']' | b')') => depth = depth.checked_sub(1)?,
+            (None, b'.' | b'#') if depth == 0 => {
+                let name: String = selector[i + 1..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+                    .collect();
+                if name.is_empty() {
+                    return None;
+                }
+                return Some(format!("{}{name}", if b == b'.' { 'c' } else { 'i' }));
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+impl Generic {
+    /// Separa da `hide` le regole generiche con una classe o un id.
+    fn split(hide: &mut Vec<Hide>, quiet: Vec<String>) -> Self {
+        let mut generic = Self {
+            quiet,
+            active: true,
+            ..Self::default()
+        };
+        hide.retain(|rule| {
+            if !rule.sites.is_empty() {
+                return true;
+            }
+            let Some(name) = key(&rule.selector) else {
+                return true;
+            };
+            let at = generic.rules.len() as u32;
+            generic
+                .rules
+                .push((rule.selector.clone(), rule.except.clone()));
+            generic.by_name.entry(name).or_default().push(at);
+            false
+        });
+        generic
+    }
+
+    /// Selettori per le classi (`c`) e gli id (`i`) della pagina su `host`.
+    fn matching(&self, host: &str, classes: &[String], ids: &[String]) -> Vec<String> {
+        if !self.active || self.quiet.iter().any(|q| covers(q, host)) {
+            return Vec::new();
+        }
+        let mut seen = HashSet::new();
+        let names = classes
+            .iter()
+            .map(|c| format!("c{c}"))
+            .chain(ids.iter().map(|i| format!("i{i}")));
+        let mut out = Vec::new();
+        for name in names {
+            for &at in self.by_name.get(&name).into_iter().flatten() {
+                let (selector, except) = &self.rules[at as usize];
+                if seen.insert(at) && !except.iter().any(|e| covers(e, host)) {
+                    out.push(selector.clone());
+                }
+            }
+        }
+        out
+    }
+}
+
 #[derive(Clone)]
 pub struct Blocker {
     domains: Arc<HashSet<String>>,
@@ -39,6 +148,7 @@ pub struct Blocker {
     profile: Arc<std::path::PathBuf>,
     /// Cambia a ogni avvio: l'impronta protetta non resta uguale tra le sessioni.
     seed: u32,
+    generic: Arc<RwLock<Generic>>,
 }
 
 fn sorted(names: HashSet<String>) -> Vec<String> {
@@ -203,7 +313,33 @@ impl Blocker {
             sites: Arc::default(),
             profile: Arc::new(profile.to_path_buf()),
             seed: lists::session_seed(),
+            generic: Arc::default(),
         }
+    }
+
+    /// Risposta a `cosmetic` (senza nomi) e a `cosmetic:{"c":[…],"i":[…]}`.
+    /// `None` se non c'è nulla da dire alla pagina. L'host è quello della vista.
+    pub fn cosmetic(&self, host: &str, names: Option<&str>) -> Option<(Vec<String>, bool)> {
+        #[derive(serde::Deserialize)]
+        struct Names {
+            c: Vec<String>,
+            i: Vec<String>,
+        }
+        let generic = self.generic.read().ok()?;
+        let on = generic.active && !generic.quiet.iter().any(|q| covers(q, host));
+        let Some(names) = names else {
+            // Le regole dei singoli siti le applica WebKit: qui si avvia solo la raccolta.
+            return on.then(|| (Vec::new(), true));
+        };
+        if !on || names.len() > MAX_MESSAGE {
+            return None;
+        }
+        let names: Names = serde_json::from_str(names).ok()?;
+        if names.c.len() + names.i.len() > MAX_NAMES {
+            return None;
+        }
+        let found = generic.matching(host, &names.c, &names.i);
+        (!found.is_empty()).then_some((found, true))
     }
 
     /// Blocca il chiamante: va eseguita in un thread a parte.
@@ -265,6 +401,9 @@ impl Blocker {
         let (lists_off, off_sites) = {
             let choice = self.choice.lock().ok()?;
             if choice.off {
+                if let Ok(mut slot) = self.generic.write() {
+                    *slot = Generic::default();
+                }
                 return (!no_images.is_empty()).then(|| Plain {
                     no_images,
                     ..Plain::default()
@@ -279,7 +418,13 @@ impl Blocker {
         };
         let lines = || text.iter().flat_map(|t| t.lines());
         let (listed, exceptions) = names(lines());
-        let (hide, specific_only) = cosmetics(lines());
+        let (mut hide, specific_only) = cosmetics(lines());
+        let mut quiet: Vec<String> = specific_only.iter().cloned().collect();
+        quiet.extend(off_sites.iter().cloned());
+        let generic = Generic::split(&mut hide, quiet);
+        if let Ok(mut slot) = self.generic.write() {
+            *slot = generic;
+        }
         Some(Plain {
             listed: sorted(listed),
             exceptions: sorted(exceptions),
@@ -333,20 +478,73 @@ mod tests {
     }
 
     #[test]
+    fn generic_rules_are_indexed_by_class_and_id() {
+        assert_eq!(key(".ad-box").as_deref(), Some("cad-box"));
+        assert_eq!(key("div#top_ad > span").as_deref(), Some("itop_ad"));
+        assert_eq!(
+            key("a[href*=\".com/x\"] .sponsor").as_deref(),
+            Some("csponsor")
+        );
+        assert_eq!(key("div:not(.x) > .y").as_deref(), Some("cy"));
+        assert_eq!(key("a[href^=\"http://ads.\"]"), None);
+        assert_eq!(key(".a,.b"), None);
+        assert_eq!(key("iframe"), None);
+        let list = "##.ad\n###banner\n##div.promo > a\n~safe.test##.cookie\n##a[href*=\"track\"]\n\
+            uno.test##.solo\n@@||quiet.test^$generichide\n";
+        let (mut hide, quiet) = cosmetics(list.lines());
+        let generic = Generic::split(&mut hide, quiet.into_iter().collect());
+        // Restano a WebKit solo i selettori senza nome e quelli dei singoli siti.
+        let left: Vec<_> = hide.iter().map(|h| h.selector.as_str()).collect();
+        assert_eq!(left, ["a[href*=\"track\"]", ".solo"]);
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            generic.matching(
+                "www.news.test",
+                &names(&["promo", "cookie", "ad", "ad"]),
+                &names(&["banner"])
+            ),
+            ["div.promo > a", ".cookie", ".ad", "#banner"]
+        );
+        assert_eq!(
+            generic.matching("a.safe.test", &names(&["cookie"]), &[]),
+            Vec::<String>::new()
+        );
+        assert!(
+            generic
+                .matching("quiet.test", &names(&["ad"]), &[])
+                .is_empty()
+        );
+        assert!(covers("news.test", "www.news.test") && !covers("news.test", "badnews.test"));
+    }
+
+    #[test]
     fn follows_the_choice_of_the_user() {
         let temp = tempfile::tempdir().unwrap();
         let file = lists::folder(temp.path()).join("easylist.txt");
         lists::save(&file, b"[Adblock]\n||extra.test^\n##.ad\n").unwrap();
         let blocker = Blocker::load(temp.path());
         let plain = blocker.plain(temp.path()).unwrap();
-        assert_eq!((plain.listed.len(), plain.hide.len()), (1, 1));
+        // `.ad` non va nel foglio di WebKit: arriva solo alle pagine che hanno la classe.
+        assert_eq!((plain.listed.len(), plain.hide.len()), (1, 0));
+        let ad = Some(r#"{"c":["ad","altro"],"i":[]}"#);
+        assert_eq!(blocker.cosmetic("news.test", None), Some((vec![], true)));
+        assert_eq!(
+            blocker.cosmetic("news.test", ad),
+            Some((vec![".ad".to_owned()], true))
+        );
+        assert_eq!(
+            blocker.cosmetic("news.test", Some(r#"{"c":["altro"],"i":[]}"#)),
+            None
+        );
         assert!(plain.builtin.contains(&"doubleclick.net".to_owned()));
         blocker.configure(r#"{"on":true,"off":["www.example.org"],"lists":false}"#);
         let plain = blocker.plain(temp.path()).unwrap();
         assert!(plain.listed.is_empty() && plain.hide.is_empty());
         assert_eq!(plain.off_sites, ["example.org"]);
+        assert_eq!(blocker.cosmetic("www.example.org", None), None);
         blocker.configure(r#"{"on":false,"off":[]}"#);
         assert!(blocker.plain(temp.path()).is_none());
+        assert_eq!(blocker.cosmetic("news.test", None), None);
         // Le immagini spente per sito restano anche senza blocco.
         assert_eq!(
             blocker.configure_sites(r#"{"js":["a.test"],"images":["img.test"]}"#),

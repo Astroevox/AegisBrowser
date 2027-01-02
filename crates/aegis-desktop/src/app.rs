@@ -406,6 +406,11 @@ impl App {
                     self.script(&format!("syncStore({source},{})", serde_json::json!(raw)));
                 }
             }
+            Msg::Drm(source, system) => {
+                if self.views.contains_key(&source) {
+                    self.script(&crate::drm::notice(source, &system));
+                }
+            }
             Msg::Cosmetic(source, names) => {
                 let side = self.side.as_ref().map(|(_, view)| view);
                 let view = if source == crate::studio::SIDE {

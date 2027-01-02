@@ -58,6 +58,8 @@ pub fn new_page(
         .with_bounds(page_rect(win, &Layout::default(), Slot::Whole))
         .with_navigation_handler(|s| allowed(&s))
         .with_initialization_script(include_str!("page_context.js"))
+        .with_initialization_script(include_str!("cosmetic.js"))
+        .with_initialization_script(include_str!("drm.js"))
         .with_initialization_script(include_str!("drag_out.js"))
         .with_initialization_script(include_str!("side_fit.js"))
         .with_initialization_script(passwords::page_script())
@@ -82,6 +84,10 @@ pub fn new_page(
                 if allowed(url) {
                     let _ = menu_proxy.send_event(Msg::DragOut(id, url.to_owned()));
                 }
+                return;
+            }
+            if let Some(system) = req.body().strip_prefix("drm:") {
+                let _ = menu_proxy.send_event(Msg::Drm(id, system.chars().take(60).collect()));
                 return;
             }
             if let Some(names) = req.body().strip_prefix("cosmetic") {

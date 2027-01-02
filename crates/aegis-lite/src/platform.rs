@@ -105,6 +105,8 @@ mod system {
         static VIEWS: RefCell<Vec<webkit2gtk::UserContentManager>> = const { RefCell::new(Vec::new()) };
         static FILTER: RefCell<*mut ffi::WebKitUserContentFilter> = const { RefCell::new(ptr::null_mut()) };
         static SCRIPTS: RefCell<Option<Policy>> = const { RefCell::new(None) };
+        /// La vista della barra: menu e suggerimenti usano il suo processo.
+        static SHELL: RefCell<Option<webkit2gtk::WebView>> = const { RefCell::new(None) };
         /// Download in corso per percorso finale: servono per annullarli.
         static DOWNLOADS: RefCell<std::collections::HashMap<PathBuf, webkit2gtk::Download>> = RefCell::default();
     }
@@ -169,6 +171,12 @@ mod system {
                 settings.set_enable_javascript_markup(allowed);
             }
         });
+        // API dei contenuti protetti: con Widevine fornito dal sistema funzionano,
+        // altrimenti il sito lo chiede, riceve un rifiuto e Aegis propone un altro browser.
+        if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
+            use webkit2gtk::SettingsExt;
+            settings.set_enable_encrypted_media(true);
+        }
         if COMPACT.load(Ordering::Relaxed) {
             use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt};
             if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
@@ -176,6 +184,19 @@ mod system {
             }
         }
         Ok(view)
+    }
+
+    pub fn remember_shell(view: &WebView) {
+        SHELL.with(|slot| *slot.borrow_mut() = Some(view.webview()));
+    }
+
+    /// Menu, anteprime e suggerimenti nel processo della barra: una vista nuova
+    /// non avvia un processo WebKit a ogni apertura.
+    pub fn panel_builder(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
+        match SHELL.with(|slot| slot.borrow().clone()) {
+            Some(shell) => builder.with_related_view(shell),
+            None => builder,
+        }
     }
 
     pub fn set_script_policy(allowed: impl Fn(&str) -> bool + 'static) {
@@ -682,6 +703,12 @@ mod system {
         builder.build_as_child(window)
     }
 
+    /// Su macOS WebKit non ha un modo pubblico per dare a una vista il processo di un'altra.
+    pub fn remember_shell(_view: &WebView) {}
+    pub fn panel_builder(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
+        builder
+    }
+
     /// Su macOS il download appartiene a wry: non c'è un oggetto da annullare.
     pub fn cancel_download(_path: &std::path::Path) -> bool {
         false
@@ -909,6 +936,10 @@ mod system {
     pub fn prepare(_window: &Window) {}
     pub fn attach(builder: WebViewBuilder<'_>, window: &Window) -> wry::Result<WebView> {
         builder.build_as_child(window)
+    }
+    pub fn remember_shell(_view: &WebView) {}
+    pub fn panel_builder(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
+        builder
     }
     pub fn filter_view(_view: &WebView) {}
     pub fn set_rules(_cache: &Path, _rules: Option<String>) {}

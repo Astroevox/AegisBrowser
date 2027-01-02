@@ -54,6 +54,7 @@ pub enum Op {
     ProfileSave,
     Original,
     Passwords,
+    OpenElsewhere,
     Panel,
     PanelSync,
     Print,
@@ -161,6 +162,13 @@ impl App {
             Op::SyncSetup => self.sync_setup(&value),
             Op::Thumb => self.thumbnail(id),
             Op::Screenshot => self.screenshot(id, &value),
+            Op::OpenElsewhere => {
+                let opened =
+                    allowed(&value) && crate::drm::find().is_some_and(|b| b.open(&value).is_ok());
+                if !opened {
+                    self.script("inform('Altro browser','Nessun browser compatibile trovato su questo computer.')");
+                }
+            }
             Op::CrashFolder => self.crash_folder(),
             #[cfg(feature = "qa")]
             Op::CrashTest => panic!("Arresto di prova: {value}"),

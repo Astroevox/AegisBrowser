@@ -387,3 +387,31 @@ function screenshot() {
 function screenshotFailed() {
   inform('Screenshot non riuscito', 'La pagina non si è lasciata catturare. Riprova a caricamento finito.')
 }
+
+// Contenuti protetti (Spotify, Netflix…) che il motore non riproduce: su Linux
+// WebKitGTK non ha Widevine. L'avviso propone un browser installato che li riproduce.
+let drmTab = 0
+function drmBlocked(pageId, system, browser) {
+  const p = pages.find((x) => x.id === pageId)
+  if (!p || p.id !== id) return
+  drmTab = pageId
+  const text = document.body.classList.contains('os-linux')
+    ? 'Questo sito usa contenuti protetti (DRM Widevine), che il motore WebKit di Linux non riproduce.'
+    : 'Questo sito usa contenuti protetti che il motore non riesce a riprodurre.'
+  if (!browser) return features.notice(text + ' Installa Brave, Chrome o Firefox per aprirlo.', [])
+  features.notice(text, [
+    [
+      'Apri in ' + browser,
+      () => {
+        send('openElsewhere', tabUrl(p) || p.url)
+        drmClosed()
+      },
+    ],
+  ])
+}
+// L'avviso riguarda una sola scheda: cambiando scheda o sito sparisce.
+function drmClosed(next) {
+  if (!drmTab || (next && next === drmTab)) return
+  drmTab = 0
+  features.closeNotice()
+}

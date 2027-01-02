@@ -6,6 +6,8 @@ mod address;
 mod blocker;
 #[path = "../../aegis-desktop/src/bookmarks.rs"]
 mod bookmarks;
+#[path = "../../aegis-desktop/src/drm.rs"]
+mod drm;
 // Fogli di stile degli strumenti: qui si iniettano, senza estensioni.
 #[allow(dead_code)]
 #[path = "../../aegis-desktop/src/extensions.rs"]
@@ -82,6 +84,10 @@ pub(crate) enum Msg {
     DragOut(u64, String),
     /// Larghezza in px CSS che chiede la pagina del pannello laterale.
     SideFit(f64),
+    /// La pagina chiede i filtri estetici, con le sue classi e i suoi id.
+    Cosmetic(u64, Option<String>),
+    /// La pagina chiede contenuti protetti che il motore non riproduce.
+    Drm(u64, String),
     SideLoaded,
     /// Pagina caricata: si applicano stili degli strumenti e lingua.
     Loaded(u64),
@@ -256,6 +262,7 @@ impl App {
         let popup = self.proxy.clone();
         let keys = self.proxy.clone();
         let gate = passwords::Gate::default();
+        let quota = std::cell::Cell::new((std::time::Instant::now(), 0u32));
         let mut builder = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_bounds(page_rect(&self.win, &self.insets, Slot::Whole))
             .with_incognito(self.mode == Mode::Private)
@@ -268,6 +275,8 @@ impl App {
                         .any(|p| s.starts_with(p))
             })
             .with_initialization_script(include_str!("keys.js"))
+            .with_initialization_script(include_str!("../../aegis-desktop/src/cosmetic.js"))
+            .with_initialization_script(include_str!("../../aegis-desktop/src/drm.js"))
             .with_initialization_script(include_str!("../../aegis-desktop/src/drag_out.js"))
             .with_initialization_script(include_str!("../../aegis-desktop/src/side_fit.js"))
             .with_initialization_script(passwords::page_script())
@@ -289,6 +298,25 @@ impl App {
                 if let Some(url) = request.body().strip_prefix("dragOut:") {
                     if allowed(url) {
                         let _ = keys.send_event(Msg::DragOut(id, url.to_owned()));
+                    }
+                    return;
+                }
+                if let Some(system) = request.body().strip_prefix("drm:") {
+                    let _ = keys.send_event(Msg::Drm(id, system.chars().take(60).collect()));
+                    return;
+                }
+                if let Some(names) = request.body().strip_prefix("cosmetic") {
+                    // Al massimo 40 richieste al secondo, come su Windows: il resto si ignora.
+                    let (start, count) = quota.get();
+                    let (start, count) = if start.elapsed() > std::time::Duration::from_secs(1) {
+                        (std::time::Instant::now(), 0)
+                    } else {
+                        (start, count)
+                    };
+                    quota.set((start, count + 1));
+                    if count < 40 {
+                        let names = names.strip_prefix(':').map(str::to_owned);
+                        let _ = keys.send_event(Msg::Cosmetic(id, names));
                     }
                     return;
                 }
@@ -891,6 +919,14 @@ impl App {
                     });
                 }
             }
+            "openElsewhere" => {
+                let opened = allowed(&value) && drm::find().is_some_and(|b| b.open(&value).is_ok());
+                if !opened {
+                    self.script(
+                        "inform('Altro browser','Nessun browser compatibile trovato su questo computer.')",
+                    );
+                }
+            }
             "screenshot" => {
                 if let Some(view) = view {
                     let name = shot::name(&view.url().unwrap_or_default(), &value);
@@ -1053,6 +1089,36 @@ impl App {
                     ));
                 }
             }
+            Msg::Drm(source, system) => {
+                if self.views.contains_key(&source) {
+                    self.script(&drm::notice(source, &system));
+                }
+            }
+            Msg::Cosmetic(source, names) => {
+                let side = self.side.as_ref().map(|(_, view)| view);
+                let view = if source == SIDE {
+                    side
+                } else {
+                    self.views.get(&source)
+                };
+                // L'host è quello della vista, mai uno indicato dalla pagina.
+                if let Some(view) = view
+                    && let Some(host) = view
+                        .url()
+                        .ok()
+                        .filter(|u| u.starts_with("https://"))
+                        .and_then(|u| url::Url::parse(&u).ok())
+                        .and_then(|u| u.host_str().map(|h| h.trim_end_matches('.').to_owned()))
+                    && let Some((selectors, generic)) =
+                        self.blocker.cosmetic(&host, names.as_deref())
+                {
+                    let _ = view.evaluate_script(&format!(
+                        "window.__aegisHide?.({},{},{generic})",
+                        json!(host),
+                        json!(selectors)
+                    ));
+                }
+            }
             Msg::SideFit(need) => {
                 if let Some((_, view)) = &self.side
                     && self.side_zoom.is_none()
@@ -1193,6 +1259,7 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
             let _ = commands.send_event(Msg::Command(request.body().clone()));
         });
     let ui = platform::attach(ui, &win)?;
+    platform::remember_shell(&ui);
     let blocker = Blocker::load(&dir);
     let scripts = blocker.clone();
     platform::set_script_policy(move |url| scripts.script_allowed(url));
