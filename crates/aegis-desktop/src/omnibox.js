@@ -253,6 +253,7 @@ const omnibox = (() => {
     const field = state?.field || document.activeElement
     if (!typed.trim() || !$('#suggestFlag').checked) return close()
     const { rows, best } = build(typed)
+    prefetch(rows[0])
     state = {
       ...(state || {}),
       field,
@@ -276,6 +277,20 @@ const omnibox = (() => {
       state.completed = true
     }
     sync()
+  }
+
+  // Il motore risolve in anticipo il nome della prima proposta: un sito già
+  // visitato o salvato, oppure il motore di ricerca. Mai un nome solo scritto.
+  let prefetched = ''
+  function prefetch(row) {
+    let host = ''
+    try {
+      if (row?.kind === 'site') host = new URL(row.url).hostname
+      else if (row?.kind === 'search' || row?.kind === 'past') host = new URL(engines[engine]).hostname
+    } catch {}
+    if (!host || host === prefetched || aegisMode === 'private') return
+    prefetched = host
+    send('prefetch', host)
   }
 
   function input(field, e) {

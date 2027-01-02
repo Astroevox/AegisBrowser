@@ -56,6 +56,7 @@ pub enum Op {
     Passwords,
     OpenElsewhere,
     Panel,
+    Prefetch,
     PanelSync,
     Print,
     ProbeStyles,
@@ -173,6 +174,7 @@ impl App {
             #[cfg(feature = "qa")]
             Op::CrashTest => panic!("Arresto di prova: {value}"),
             Op::Dns => self.set_dns(&value),
+            Op::Prefetch => self.prefetch(&value),
             Op::ProfileDelete => self.profile_delete(&value),
             Op::ProfileList => self.profile_list(None),
             Op::ProfileOpen => self.profile_open(&value),

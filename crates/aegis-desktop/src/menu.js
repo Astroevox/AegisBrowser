@@ -61,7 +61,7 @@ function panel(type, point) {
     const ids = [-10, 0, 10].map((delta) =>
       push(() => {
         p.zoom =
-          (delta ? Math.max(50, Math.min(300, value + delta)) : 100) / 100
+          (delta ? Math.max(50, Math.min(300, value + delta)) : Math.round(site.defaultZoom() * 100)) / 100
         send('zoom', String(p.zoom))
         site.zoomChanged(p)
         snapshot()

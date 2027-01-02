@@ -60,6 +60,27 @@
       await wait(2000)
     check('seconda scheda', pages.length === 2 && /wikipedia/i.test(current().title))
 
+    // Scheda nuova su una vista già avviata: nessuna attesa del processo di WebKit
+    // e nessuna pagina vuota nella cronologia.
+    {
+      await wait(3000)
+      const spare = await new Promise((resolve) => {
+        window.qaAnswer = resolve
+        send('qaSpare')
+      })
+      check('vista di riserva pronta', spare === true)
+      const started = performance.now()
+      add('https://example.org/?scheda=3')
+      while (!current().visited && performance.now() - started < 20000) await wait(25)
+      const ms = Math.round(performance.now() - started)
+      const depth = await probe('history.length')
+      say({ newTab: ms, depth })
+      check('scheda dalla riserva caricata', current().visited && /example/i.test(current().title))
+      check('cronologia senza pagina vuota', depth === 1)
+      closeTab(current().id)
+      await wait(2500)
+    }
+
     // A caricamento finito il sito sposta il cursore nella sua ricerca e il menu,
     // perdendo il focus, si chiuderebbe: si apre solo dopo.
     for (let i = 0; i < 20 && !current().visited; i++) await wait(2000)

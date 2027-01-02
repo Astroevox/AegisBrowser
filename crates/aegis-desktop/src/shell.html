@@ -236,16 +236,20 @@
 <label>Motore di ricerca<select id="engine"><option>DuckDuckGo</option><option>Google</option><option>Bing</option></select></label>
 <label>Tema<select id="theme"><option value="system">Sistema</option><option value="light">Chiaro</option><option value="dark">Scuro</option></select></label>
 <label>Mostra il pulsante Home<input type="checkbox" id="homeFlag"></label>
-<label><span>Risparmio memoria<small>Dopo 10 secondi mette in pausa le schede inattive. Le schede fissate e i video in riproduzione restano attivi.</small></span><input type="checkbox" id="memoryFlag" checked></label>
+<label><span>Risparmio memoria<small>Mette in pausa le schede inattive dopo il tempo scelto qui sotto. Le schede fissate e i video in riproduzione restano attivi.</small></span><input type="checkbox" id="memoryFlag" checked></label>
+<label><span>Pausa delle schede inattive<small>Tempo senza usare una scheda prima che vada in pausa.</small></span><select id="idleDelay"><option value="10">Dopo 10 secondi</option><option value="60">Dopo 1 minuto</option><option value="300">Dopo 5 minuti</option><option value="900">Dopo 15 minuti</option></select></label>
+<label>Chiudendo una scheda apri<select id="closeTo"><option value="right">La scheda a destra</option><option value="recent">L’ultima scheda usata</option></select></label>
 <label><span>Modalità leggera<small id="compactHelp" aria-live="polite">Il minimo di RAM: spegne la GPU, quindi video e siti 3D usano di più la CPU. Vale dal prossimo avvio.</small></span><input type="checkbox" id="compactFlag" aria-describedby="compactHelp" checked></label>
 <label><span>Ripristina le schede all’avvio<small>Salva sul dispositivo gli indirizzi e i titoli delle schede aperte.</small></span><input type="checkbox" id="restoreFlag"></label>
 <h3>Nuova scheda</h3>
-<label>Sfondo<select id="wall"><option value="plain">Tinta unita</option><option value="lake">Lago alpino</option><option value="sun">Tramonto</option></select></label>
+<label>Sfondo<select id="wall"><option value="plain">Tinta unita</option><option value="lake">Lago alpino</option><option value="sun">Tramonto</option><option value="aurora">Aurora boreale</option><option value="fog">Valle nella nebbia</option><option value="dune">Deserto</option><option value="sea">Mare aperto</option><option value="city">Città di notte</option></select></label>
+<label>Mostra ora e data<input type="checkbox" id="clockFlag" checked></label>
 <label>Mostra i collegamenti<input type="checkbox" id="shortcutsFlag"></label>
 <label>Collegamenti rapidi<button class="outline" id="resetLinks">Ripristina predefiniti</button></label>
 <h3>Aspetto</h3>
 <label>Schede verticali<input type="checkbox" id="verticalFlag"></label>
 <label>Barra dei preferiti<input type="checkbox" id="barFlag"></label>
+<label><span>Zoom predefinito delle pagine<small>Vale per i siti senza uno zoom scelto da te.</small></span><select id="zoomDefault"><option value="0.75">75%</option><option value="0.9">90%</option><option value="1" selected>100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="1.75">175%</option><option value="2">200%</option></select></label>
 <label>Nero pieno nel tema scuro<input type="checkbox" id="oledFlag"></label>
 <label>Colore d’accento<span><input type="color" id="accent"> <button type="button" class="outline" id="accentReset">Predefinito</button></span></label>
 <label>Tingi la barra con il colore del sito<input type="checkbox" id="siteColorFlag"></label>

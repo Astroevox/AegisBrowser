@@ -35,3 +35,48 @@ pub(crate) fn external(value: &str) -> Option<String> {
     };
     allowed(&url).then_some(url)
 }
+
+/// Nome da risolvere in anticipo mentre si scrive nella barra. La barra manda
+/// solo siti già visitati o salvati e il motore di ricerca: nessun nome nuovo
+/// parte verso il DNS prima che la persona prema Invio.
+pub(crate) fn prefetch_host(value: &str) -> Option<&str> {
+    let host = value.trim();
+    let labels_ok = host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
+    (host.len() <= 253 && host.contains('.') && labels_ok).then_some(host)
+}
+
+/// Dove il motore usa il DNS del sistema, una risoluzione fatta prima riempie la
+/// cache di sistema: la pagina poi non aspetta la risposta. Un thread per nome.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn resolve_later(host: &str) {
+    use std::net::ToSocketAddrs;
+    let target = (host.to_owned(), 443);
+    std::thread::spawn(move || drop(target.to_socket_addrs()));
+}
+
+#[test]
+fn prefetch_accepts_only_host_names() {
+    assert_eq!(prefetch_host("duckduckgo.com"), Some("duckduckgo.com"));
+    assert_eq!(prefetch_host(" www.example.org "), Some("www.example.org"));
+    for bad in [
+        "",
+        "localhost",
+        "a..b",
+        "-a.com",
+        "a b.com",
+        "a.com/x",
+        "user@a.com",
+        "a.com:80",
+    ] {
+        assert_eq!(prefetch_host(bad), None, "{bad}");
+    }
+    assert_eq!(prefetch_host(&format!("{}.com", "a".repeat(64))), None);
+}

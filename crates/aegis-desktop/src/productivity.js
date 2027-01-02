@@ -11,7 +11,7 @@ const site = (() => {
     for (const [host, entry] of Object.entries(value).slice(0, 500)) {
       if (!/^[a-z0-9.-]{1,253}$/i.test(host) || !entry || typeof entry !== 'object') continue
       const item = {}
-      if (Number.isFinite(entry.zoom) && entry.zoom >= 0.5 && entry.zoom <= 3 && entry.zoom !== 1)
+      if (Number.isFinite(entry.zoom) && entry.zoom >= 0.5 && entry.zoom <= 3)
         item.zoom = entry.zoom
       if (entry.js === false) item.js = false
       if (entry.images === false) item.images = false
@@ -23,6 +23,14 @@ const site = (() => {
     return out
   }
   const get = (url) => prefs[hostOf(url)] || {}
+  // Zoom delle pagine senza una scelta per il sito (impostazioni, Aspetto).
+  const defaultZoom = () => {
+    const z = Number($('#zoomDefault').value)
+    return Number.isFinite(z) && z >= 0.5 && z <= 3 ? z : 1
+  }
+  function defaultZoomChanged() {
+    for (const p of pages) if (p.url && !p.library && !p.sleeping && get(p.url).zoom === undefined) visited(p, true)
+  }
   let fingerprint = read('fingerprint', true) !== false
   let clearData = read('clearData', false) === true
   // Il motore applica JavaScript, immagini e protezione dall'impronta; zoom e audio restano qui.
@@ -67,7 +75,7 @@ const site = (() => {
     if (!host) return
     const next = structuredClone(prefs)
     const entry = { ...next[host], [key]: value }
-    if (value === undefined || (key === 'zoom' && value === 1)) delete entry[key]
+    if (value === undefined || (key === 'zoom' && value === defaultZoom())) delete entry[key]
     if (Object.keys(entry).length) next[host] = entry
     else delete next[host]
     if (!persist('sitePrefs', next)) return
@@ -76,14 +84,14 @@ const site = (() => {
     render()
   }
   // Pagina caricata: zoom del sito e, se scelto, audio spento.
-  function visited(p) {
+  function visited(p, zoomOnly = false) {
     const entry = get(p.url)
-    const zoom = entry.zoom || 1
+    const zoom = entry.zoom ?? defaultZoom()
     if ((p.zoom || 1) !== zoom) {
       p.zoom = zoom
       post('zoom', p.id, String(zoom))
     }
-    if (entry.mute) post('siteMute', p.id, 'on')
+    if (!zoomOnly && entry.mute) post('siteMute', p.id, 'on')
   }
   function zoomChanged(p) {
     if (p.url) set(p.url, 'zoom', p.zoom)
@@ -117,11 +125,11 @@ const site = (() => {
       m.item(entry.fp === false ? 'close' : 'shield', entry.fp === false ? 'Impronta non protetta' : 'Impronta protetta', () => toggle('fp'))
     if (clearData)
       m.item(entry.keep ? 'check' : 'trash', entry.keep ? 'Dati tenuti alla chiusura' : 'Dati cancellati alla chiusura', () => toggle('keep'))
-    m.item('search', 'Zoom ' + Math.round((entry.zoom || 1) * 100) + '% · ripristina', () => {
+    m.item('search', 'Zoom ' + Math.round((entry.zoom ?? defaultZoom()) * 100) + '% · ripristina', () => {
       set(p.url, 'zoom', undefined)
-      p.zoom = 1
-      send('zoom', '1')
-    }, !entry.zoom)
+      p.zoom = defaultZoom()
+      send('zoom', String(p.zoom))
+    }, entry.zoom === undefined)
     m.show()
   }
   const labels = (entry) =>
@@ -131,7 +139,7 @@ const site = (() => {
       entry.mute && 'audio spento',
       entry.fp === false && 'impronta non protetta',
       entry.keep && 'dati tenuti',
-      entry.zoom && 'zoom ' + Math.round(entry.zoom * 100) + '%',
+      entry.zoom !== undefined && 'zoom ' + Math.round(entry.zoom * 100) + '%',
     ]
       .filter(Boolean)
       .join(' · ')
@@ -185,7 +193,7 @@ const site = (() => {
     render()
     sync()
   }
-  return { get, visited, zoomChanged, menu, toggle, render, sync, set, init, checkClosed }
+  return { get, visited, zoomChanged, defaultZoom, defaultZoomChanged, menu, toggle, render, sync, set, init, checkClosed }
 })()
 
 // Chiamata da studio.js, dove `site` indica il sito del pannello.

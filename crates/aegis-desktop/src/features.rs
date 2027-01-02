@@ -69,6 +69,16 @@ impl App {
         self.dns_status(!saved);
     }
 
+    /// Risoluzione anticipata solo con il DNS in chiaro: con DoH Chromium non usa
+    /// la cache di sistema, e una richiesta in chiaro scoprirebbe il nome.
+    pub fn prefetch(&self, value: &str) {
+        if let Some(host) = crate::address::prefetch_host(value)
+            && matches!(doh::load(&self.place.settings()), doh::Doh::Off)
+        {
+            crate::address::resolve_later(host);
+        }
+    }
+
     pub fn crash_folder(&self) {
         let dir = crash::dir(&self.place.root);
         if !self.qa.active && std::fs::create_dir_all(&dir).is_ok() {

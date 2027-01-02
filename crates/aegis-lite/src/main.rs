@@ -50,6 +50,10 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use tao::{
@@ -98,6 +102,8 @@ pub(crate) enum Msg {
     Script(String),
     Rules(Option<String>),
     Passwords(passwords::Event),
+    /// È il momento di preparare la vista di riserva per la prossima scheda.
+    Prewarm,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -229,6 +235,10 @@ struct App {
     /// Siti chiusi da cancellare appena c'è una vista delle pagine.
     pending_clear: Vec<lists::Clearing>,
     panel: Option<native_panel::Panel>,
+    /// Vista già avviata, senza scheda: la prossima pagina non aspetta che
+    /// WebKit crei un processo. L'id della scheda si scrive quando la si usa.
+    spare: Option<(Arc<AtomicU64>, WebView)>,
+    spare_pending: bool,
     current: u64,
     insets: Layout,
     saver: bool,
@@ -257,12 +267,68 @@ impl App {
     }
 
     fn page(&mut self, id: u64, url: &str) -> wry::Result<WebView> {
+        if id == SIDE {
+            let view = self.build_page(Arc::new(AtomicU64::new(id)))?;
+            view.load_url(url)?;
+            return Ok(view);
+        }
+        let view = match self.spare.take() {
+            Some((slot, view)) => {
+                slot.store(id, Ordering::Relaxed);
+                let _ = view.set_bounds(page_rect(&self.win, &self.insets, Slot::Whole));
+                // replace: la pagina vuota della riserva non resta nella cronologia.
+                view.evaluate_script(&format!("location.replace({})", json!(url)))?;
+                view
+            }
+            None => {
+                let view = self.build_page(Arc::new(AtomicU64::new(id)))?;
+                view.load_url(url)?;
+                view
+            }
+        };
+        self.schedule_spare();
+        Ok(view)
+    }
+
+    /// Prepara la riserva poco dopo, quando la pagina appena aperta ha già iniziato.
+    fn schedule_spare(&mut self) {
+        if self.spare.is_some() || self.spare_pending || !spare_allowed() {
+            return;
+        }
+        self.spare_pending = true;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let _ = proxy.send_event(Msg::Prewarm);
+        });
+    }
+
+    fn prewarm(&mut self) {
+        self.spare_pending = false;
+        if self.spare.is_some() || !spare_allowed() {
+            return;
+        }
+        let slot = Arc::new(AtomicU64::new(0));
+        if let Ok(view) = self.build_page(slot.clone()) {
+            let _ = view.set_visible(false);
+            // Una pagina vuota basta ad avviare il processo di WebKit.
+            if view.load_url("about:blank").is_ok() {
+                self.spare = Some((slot, view));
+            }
+        }
+    }
+
+    /// Una vista delle pagine. `slot` contiene l'id della scheda: 0 finché la
+    /// vista è di riserva, e in quel caso i suoi messaggi si ignorano.
+    fn build_page(&mut self, slot: Arc<AtomicU64>) -> wry::Result<WebView> {
         let title = self.proxy.clone();
         let load = self.proxy.clone();
         let popup = self.proxy.clone();
         let keys = self.proxy.clone();
         let gate = passwords::Gate::default();
         let quota = std::cell::Cell::new((std::time::Instant::now(), 0u32));
+        let (ipc_slot, title_slot, load_slot, popup_slot) =
+            (slot.clone(), slot.clone(), slot.clone(), slot);
         let mut builder = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_bounds(page_rect(&self.win, &self.insets, Slot::Whole))
             .with_incognito(self.mode == Mode::Private)
@@ -281,6 +347,10 @@ impl App {
             .with_initialization_script(include_str!("../../aegis-desktop/src/side_fit.js"))
             .with_initialization_script(passwords::page_script())
             .with_ipc_handler(move |request| {
+                let id = ipc_slot.load(Ordering::Relaxed);
+                if id == 0 {
+                    return;
+                }
                 if let Some(event) =
                     passwords::message(id, &gate, request.body(), &request.uri().to_string())
                 {
@@ -352,6 +422,10 @@ impl App {
                 }
             })
             .with_document_title_changed_handler(move |text| {
+                let id = title_slot.load(Ordering::Relaxed);
+                if id == 0 {
+                    return;
+                }
                 let text: String = text.chars().take(512).collect();
                 let _ = title.send_event(Msg::PageUpdate(
                     id,
@@ -359,7 +433,8 @@ impl App {
                 ));
             })
             .with_on_page_load_handler(move |event, url| {
-                if !allowed(&url) {
+                let id = load_slot.load(Ordering::Relaxed);
+                if id == 0 || !allowed(&url) {
                     return;
                 }
                 let mut code = format!("update({id},'url',{});", json!(url));
@@ -374,7 +449,8 @@ impl App {
                 let _ = load.send_event(Msg::PageUpdate(id, code));
             })
             .with_new_window_req_handler(move |url, _| {
-                if allowed(&url) {
+                let id = popup_slot.load(Ordering::Relaxed);
+                if id != 0 && allowed(&url) {
                     let _ = popup.send_event(Msg::OpenTab(id, url));
                 }
                 NewWindowResponse::Deny
@@ -430,7 +506,6 @@ impl App {
         }
         #[cfg(not(target_os = "linux"))]
         let _ = hook;
-        view.load_url(url)?;
         Ok(view)
     }
 
@@ -699,6 +774,7 @@ impl App {
         let view = self.views.get(&id);
         match name.as_str() {
             "ready" => {
+                self.schedule_spare();
                 self.script(&compact_status(&self.dir, false));
                 self.updater.check(&self.proxy, false);
                 for url in std::mem::take(&mut self.waiting) {
@@ -807,7 +883,8 @@ impl App {
                 if script {
                     let script = self.blocker.document_script();
                     let side = self.side.as_ref().map(|(_, view)| view);
-                    for view in self.views.values().chain(side) {
+                    let spare = self.spare.as_ref().map(|(_, view)| view);
+                    for view in self.views.values().chain(side).chain(spare) {
                         let _ = view.set_document_script(&script);
                     }
                 }
@@ -849,6 +926,12 @@ impl App {
             "hidePanel" => {
                 if self.panel.as_ref().map(|p| p.token) == value.parse().ok() {
                     self.panel = None;
+                }
+            }
+            "prefetch" => {
+                if let Some(host) = address::prefetch_host(&value) {
+                    let spare = self.spare.as_ref().map(|(_, view)| view);
+                    platform::prefetch_dns(self.views.values().chain(spare).next(), host);
                 }
             }
             "memory" => self.saver = value == "on",
@@ -1174,6 +1257,7 @@ impl App {
                     self.script(&code);
                 }
             }
+            Msg::Prewarm => self.prewarm(),
             Msg::Rules(rules) => {
                 if self.rules.as_ref() != Some(&rules) {
                     self.rules = Some(rules.clone());
@@ -1284,6 +1368,8 @@ fn start(events: &EventLoop<Msg>) -> Result<App, Box<dyn std::error::Error>> {
         style_mask: 0,
         pending_clear: Vec::new(),
         panel: None,
+        spare: None,
+        spare_pending: false,
         current: 0,
         insets: Layout::default(),
         saver: true,
@@ -1385,6 +1471,40 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 static COMPACT_ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// La modalità leggera si attiva con un file: assente vuol dire GPU accesa.
+/// La riserva costa un processo di WebKit: niente con la modalità leggera o
+/// se al sistema resta poca memoria (Linux la dice in /proc/meminfo).
+fn spare_allowed() -> bool {
+    !COMPACT_ACTIVE.get().copied().unwrap_or(false) && memory_for_spare()
+}
+
+#[cfg(target_os = "linux")]
+fn memory_for_spare() -> bool {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| available_kib(&text))
+        .is_some_and(|kib| kib >= SPARE_MIN_KIB)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn memory_for_spare() -> bool {
+    true
+}
+
+/// Almeno 1,5 GiB liberi per tenere pronta una vista in più.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const SPARE_MIN_KIB: u64 = 1536 * 1024;
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn available_kib(meminfo: &str) -> Option<u64> {
+    meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemAvailable:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
 fn compact_selected(dir: &Path) -> bool {
     cfg!(target_os = "linux") && dir.join("engine-compact").is_file()
 }
@@ -1447,6 +1567,15 @@ fn cancelled_download_is_found_by_key() {
     let (key, path) = queue.start(dir.path(), "video.mp4").unwrap();
     assert_eq!(queue.path_of(key), Some(path));
     assert_eq!(queue.path_of(key + 1), None);
+}
+
+#[test]
+fn reads_available_memory() {
+    let text = "MemTotal:       16314000 kB\nMemFree:  1000 kB\nMemAvailable:    2048000 kB\n";
+    assert_eq!(available_kib(text), Some(2_048_000));
+    assert!(available_kib(text).unwrap() >= SPARE_MIN_KIB);
+    assert_eq!(available_kib("MemTotal: 1 kB\n"), None);
+    assert_eq!(available_kib("MemAvailable: tanti kB\n"), None);
 }
 
 #[test]

@@ -172,7 +172,9 @@ function syncPrefs() {
     theme === 'dark' || (theme === 'system' && systemDark.matches),
   )
   start.classList.toggle('plain', wall.value === 'plain')
+  start.classList.toggle('night', NIGHT_SCENES.includes(wall.value))
   $('#home').hidden = !$('#homeFlag').checked
+  $('#clock').hidden = $('#today').hidden = !$('#clockFlag').checked
   links.hidden = !$('#shortcutsFlag').checked
   engine = $('#engine').value
   $('#quickEngine').value = engine
@@ -196,6 +198,10 @@ function setupPrefs() {
           ? 'dark'
           : 'light',
     wall: 'plain',
+    clockFlag: true,
+    idleDelay: '10',
+    closeTo: 'right',
+    zoomDefault: '1',
     homeFlag: false,
     shortcutsFlag: true,
     historyFlag: true,
@@ -220,7 +226,8 @@ function setupPrefs() {
       else if (checkbox) input.checked = active
       else input.value = active
       syncPrefs()
-      if (key === 'memoryFlag') memoryPreference()
+      if (key === 'memoryFlag' || key === 'idleDelay') memoryPreference()
+      if (key === 'zoomDefault') site.defaultZoomChanged()
       if (key === 'historyFlag') saveHistory()
     }
   }
@@ -563,6 +570,12 @@ editor.querySelector('h2').id = 'editorTitle'
 $('#results').setAttribute('aria-live', 'polite')
 for (let b of pane.querySelectorAll('[data-mode]'))
   b.onclick = () => library(b.dataset.mode)
+// Nelle impostazioni si attiva solo il controllo: un clic sul testo o sul
+// vuoto della riga non deve premere il pulsante né cambiare l'interruttore.
+$('#settings').addEventListener('click', (e) => {
+  if (e.target.closest('label') && !e.target.closest('input,select,button,textarea,a'))
+    e.preventDefault()
+})
 for (let h of $('#settings').querySelectorAll('h3')) {
   let group = elem('div', 'group')
   h.after(group)

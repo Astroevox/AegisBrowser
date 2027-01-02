@@ -146,6 +146,8 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 - Workspaces (for example Work, Study, Servers): each keeps its own tabs, switch with one click next to the tab list
 - Command palette (`Ctrl+K`): one search box for tabs, commands, workspaces, side panel sites, page tools, settings, bookmarks and history
 - Server shortcuts: add the open page to the side panel in one click (Proxmox, a mail panel…), and the password manager fills its login there too
+- Restore the open tabs at startup (optional), and a list of recently closed tabs with **Reopen all**
+- When you close a tab, Aegis opens the one on its right or, if you choose, the last one you used
 
 **Privacy**
 - Ad and tracker blocking: EasyList and EasyPrivacy through Brave's [adblock-rust](https://github.com/brave/adblock-rust), with path rules, exceptions and cosmetic filters
@@ -153,6 +155,7 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 - Fingerprinting protection: generic CPU, memory, WebGL and font answers, plus a tiny per-site noise on canvas, audio and text measurement that changes at every launch; a site can be excluded from the shield menu
 - Clear a site's cookies and storage when its last tab closes (off by default), with per-site exceptions
 - Per-site switch, private windows and site permissions
+- Privacy panel with the number of blocked requests and trackers
 - Per-site settings from the shield menu: JavaScript off, images off, muted by default and remembered zoom, listed in Settings with a reset button
 - Encrypted DNS with Cloudflare, Quad9, Google or your own server
 - Separate profiles, each with its own cookies, history, bookmarks and extensions
@@ -167,15 +170,23 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 - Full-page screenshot (`Ctrl+Shift+S`, menu or command palette): saved as PNG in Downloads and listed with your downloads (very long pages are cut at 16,384 pixels, 14,400 on macOS)
 - Multi-connection downloads on Windows: large files are split into parallel parts when the server supports it (8 connections by default, 1–32 in Settings), otherwise a normal single download
 - On-device English to Italian translation (Mozilla Bergamot): the page text never leaves your PC
-- 16 page styles (night mode, warm light, large text, reading column…) and on-demand tools: clean link, QR code, page outline, reading time, video speed, mute
+- Online translation with Google Translate into 13 languages, for public pages only and only when you choose it (Google receives the page address)
+- 16 page styles (night mode, warm light, large text, reading column…) and on-demand tools: clean link, QR code, page outline, reading time, video speed, mute; pin the ones you use to the toolbar
+- Print, and zoom from the main menu, with a default zoom for every site (75–200%) in Settings
 - Dyslexia-friendly reading mode and read aloud
 - Chrome Web Store extensions (Manifest V3, experimental)
 - Import bookmarks from Chrome, Edge, Brave, Vivaldi, Opera, Firefox or an HTML file, and import tab sessions
 - End-to-end encrypted sync through your own PHP server ([setup](server/sync/README.md))
 
-**Look**
-- Light, dark and OLED black themes, accent colour, wallpaper, clock
+**New tab and look**
+- New tab page with a search box and a quick switch between DuckDuckGo, Google and Bing, quick links you can drag to reorder, and a clock with the date (can be hidden)
+- Eight wallpapers drawn on your PC, nothing downloaded: plain colour, alpine lake, sunset, northern lights, misty valley, desert, open sea and city at night, each with a light and a dark version; or your own image
+- Light, dark and OLED black themes, accent colour, address bar tinted with the site's colour, optional Home button
+- In Settings only the switch, menu or button of a row reacts to the click, not the whole row
 - The installed version is shown in Settings
+
+**Memory**
+- Idle tabs are paused after 10 seconds, 1, 5 or 15 minutes (your choice) and unloaded after 5 minutes; free one at once from its right-click menu
 
 </td>
 </tr>
@@ -203,7 +214,7 @@ Each website you open adds one process, like in Chrome or Edge, and each extensi
 
 - **Fewer processes.** Graphics and networking run inside the main WebView2 process.
 - **Light mode** (on by default): GPU acceleration off and one renderer per site. It can be turned off in Settings; a restart is needed. With it on, video and WebGL use more CPU.
-- **Idle tabs** are paused after 10 seconds and unloaded after 5 minutes, then reloaded when you open them. Pinned tabs, tabs playing audio or video, tabs with unsent text, split view and tabs with running downloads are left alone.
+- **Idle tabs** are paused after 10 seconds (up to 15 minutes, in Settings) and unloaded after 5 minutes, then reloaded when you open them. Pinned tabs, tabs playing audio or video, tabs with unsent text, split view and tabs with running downloads are left alone.
 - **The side panel** is freed when closed.
 - **Block lists** are compiled once into a memory-mapped file shared between windows.
 
@@ -236,6 +247,10 @@ These versions use WebKit instead of WebView2. Every ✅ below was checked in th
 | Bookmarks, history, bookmark import | ✅ | ✅ | ✅ |
 | Password manager, also in the side panel | ✅ | ✅ | ✅ |
 | Workspaces and command palette (`Ctrl+K`) | ✅ | ✅ | ✅ |
+| Restore tabs at startup, recently closed tabs | ✅ | ✅ | ✅ |
+| New tab: eight wallpapers or your image, quick links, clock | ✅ | ✅ | ✅ |
+| Default page zoom, idle-tab delay, which tab opens after closing one | ✅ | ✅ | ✅ |
+| Online translation with Google Translate | ✅ | ✅ | ✅ |
 | Full-page screenshot | ✅ | ✅ | ✅ |
 | Per-site JavaScript, images, sound and zoom | ✅ | ✅ | ✅ |
 | Ad and tracker blocking, per-site switch | ✅ | ✅ ¹ | ✅ ¹ |
@@ -257,6 +272,8 @@ These versions use WebKit instead of WebView2. Every ✅ below was checked in th
 | Blocked-request counter | ✅ | — ⁶ | — ⁶ |
 | Encrypted DNS (DoH) | ✅ | — ⁷ | — ⁷ |
 | Site permissions page, tab session import, profiles, crash reports | ✅ | — | — |
+
+Speed on Linux and macOS: after the first page, Aegis keeps one page view started in the background, so a new tab or a search from the new tab page does not wait for WebKit to start a process (about half a second on Linux). It is skipped in light mode and, on Linux, when less than 1.5 GB of memory is free. While you type in the address bar, the name of the first suggestion is resolved in advance, but only for sites you have already visited or saved and for the search engine: a name you are still typing is never sent to DNS. On Windows WebView2 does not need the spare view, and the name is resolved in advance only with encrypted DNS off, because with DoH Chromium does not use the system cache.
 
 1. WebKit content filters with the same lists, limited to domain rules and simple cosmetic filters. They are compiled on the first run and reused afterwards. Generic hiding rules tied to a class or id (most of EasyList and of the cookie list) are sent to a page only for the names it contains, as on Windows, instead of a stylesheet of almost 30,000 selectors in every page.
 2. WebKitGTK has no speech engine.

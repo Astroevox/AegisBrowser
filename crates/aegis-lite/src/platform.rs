@@ -190,6 +190,14 @@ mod system {
         SHELL.with(|slot| *slot.borrow_mut() = Some(view.webview()));
     }
 
+    /// WebKitGTK ha un suo resolver nel processo di rete: gli si chiede il nome.
+    pub fn prefetch_dns(view: Option<&WebView>, host: &str) {
+        use webkit2gtk::WebContextExt;
+        if let Some(context) = view.and_then(|v| v.webview().context()) {
+            context.prefetch_dns(host);
+        }
+    }
+
     /// Menu, anteprime e suggerimenti nel processo della barra: una vista nuova
     /// non avvia un processo WebKit a ogni apertura.
     pub fn panel_builder(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
@@ -705,6 +713,11 @@ mod system {
 
     /// Su macOS WebKit non ha un modo pubblico per dare a una vista il processo di un'altra.
     pub fn remember_shell(_view: &WebView) {}
+
+    /// WebKit usa il resolver del sistema: una risoluzione anticipata ne riempie la cache.
+    pub fn prefetch_dns(_view: Option<&WebView>, host: &str) {
+        crate::address::resolve_later(host);
+    }
     pub fn panel_builder(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
         builder
     }
@@ -938,6 +951,11 @@ mod system {
         builder.build_as_child(window)
     }
     pub fn remember_shell(_view: &WebView) {}
+
+    /// WebKit usa il resolver del sistema: una risoluzione anticipata ne riempie la cache.
+    pub fn prefetch_dns(_view: Option<&WebView>, host: &str) {
+        crate::address::resolve_later(host);
+    }
     pub fn panel_builder(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
         builder
     }

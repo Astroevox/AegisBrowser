@@ -1069,6 +1069,8 @@ img.favicon {
 }
 .dark
   #start:not(.plain, .custom)
+  :is(h1, #clock, #today, #blockedTotal, .shortcut > button:first-child),
+#start.night:not(.plain, .custom)
   :is(h1, #clock, #today, #blockedTotal, .shortcut > button:first-child) {
   color: #fff;
   text-shadow: 0 1px 6px #000a;

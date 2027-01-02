@@ -58,6 +58,7 @@ pub fn command(app: &mut App, name: &str, id: u64, value: &str, flow: &mut Contr
             }
         }
         "qaRelayout" => crate::platform::relayout(),
+        "qaSpare" => app.script(&format!("window.qaAnswer({})", app.spare.is_some())),
         "qaRules" => app.script(&format!("window.qaAnswer({})", crate::platform::blocking())),
         "qaQuit" => *flow = ControlFlow::Exit,
         _ => return false,

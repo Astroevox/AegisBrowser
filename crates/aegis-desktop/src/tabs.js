@@ -33,7 +33,9 @@ function clearIdle(tab) {
   clearTimeout(idleTimers.get(tab.id))
   idleTimers.delete(tab.id)
 }
-function scheduleIdle(tab, delay = 10000) {
+// Il tempo prima della pausa si sceglie nelle impostazioni (10 s – 15 min).
+const idleDelay = () => Math.max(10, Math.min(900, Number($('#idleDelay').value) || 10)) * 1000
+function scheduleIdle(tab, delay = idleDelay()) {
   clearIdle(tab)
   if (
     !$('#memoryFlag').checked ||
@@ -262,6 +264,7 @@ function select(n) {
   if (previous && !previous.url && !previous.library && !previous.loading)
     previous.draft = q.value
   id = n
+  p.usedAt = Date.now()
   drmClosed(n)
   clearIdle(p)
   p.paused = false
@@ -306,9 +309,12 @@ function removeTabs(victims) {
   const removed = new Set(victims)
   studio.forget(victims.map((p) => p.id))
   const active = current()
-  const neighbor = pages
-    .slice(pages.indexOf(active) + 1)
-    .find((p) => !removed.has(p))
+  const survivors = pages.filter((p) => !removed.has(p))
+  // A destra, oppure l'ultima scheda usata se l'utente l'ha scelto.
+  const neighbor =
+    $('#closeTo').value === 'recent'
+      ? survivors.reduce((a, p) => ((p.usedAt || 0) > (a?.usedAt || 0) ? p : a), null)
+      : pages.slice(pages.indexOf(active) + 1).find((p) => !removed.has(p))
   recordClosed(removed)
   for (const p of victims) {
     clearIdle(p)
