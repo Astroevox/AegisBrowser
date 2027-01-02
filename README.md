@@ -164,7 +164,7 @@ The full list is for Windows. The [feature table](#-linux-and-macos) shows what 
 **Tools**
 - Built-in password manager: encrypted on this device, asks before saving, fills only when you choose, password generator, CSV import and export
 - Animated download button with live progress and recent files
-- Full-page screenshot (`Ctrl+Shift+S`, menu or command palette): saved as PNG in Downloads and listed with your downloads
+- Full-page screenshot (`Ctrl+Shift+S`, menu or command palette): saved as PNG in Downloads and listed with your downloads (very long pages are cut at 16,384 pixels, 14,400 on macOS)
 - Multi-connection downloads on Windows: large files are split into parallel parts when the server supports it (8 connections by default, 1–32 in Settings), otherwise a normal single download
 - On-device English to Italian translation (Mozilla Bergamot): the page text never leaves your PC
 - 16 page styles (night mode, warm light, large text, reading column…) and on-demand tools: clean link, QR code, page outline, reading time, video speed, mute
